@@ -75,10 +75,12 @@ HEALED_THRESHOLD = 0.9
 # What a user would tell the models about their records. Without the base URL a
 # model cannot know that relative links should become absolute (the first live
 # run extracted "/p/sku-1" where the schema expects "https://shop.example/p/sku-1").
+# Don't end a sentence with the URL: a later run copied the full stop into every
+# url ("https://shop.example./p/sku-1"), and the repair model reproduced it.
 DESCRIPTION = (
-    "Products listed on the catalog of the shop at https://shop.example. "
-    "url is the absolute URL of the product page: resolve relative links against "
-    "https://shop.example. price is in US dollars. in_stock is false when the product "
+    "Products listed on a shop's catalog page. The shop's base URL is https://shop.example "
+    "and url must be the absolute URL of the product page, so resolve relative links "
+    "against that base URL. price is in US dollars. in_stock is false when the product "
     "is shown as sold out, out of stock or unavailable."
 )
 VALIDATORS = [min_records(5), unique("sku"), not_blank("name", "url"), in_range("price", 0.5, 5000)]
@@ -104,6 +106,8 @@ class Row:
     slim_ratio: float = 0.0
     slim_sku_coverage: float = 0.0
     failure: str = ""
+    heldout_field_mismatches: dict[str, int] = field(default_factory=dict)
+    extract_field_mismatches: dict[str, int] = field(default_factory=dict)
     attempt_failures: list[str] = field(default_factory=list)
 
 
@@ -158,12 +162,17 @@ def run_scenario(scenario: Scenario, llm: Any, attempts: int) -> Row:
     heal = result.heal
 
     heldout_recall = None
+    heldout_mismatches: dict[str, int] = {}
     if result.status == "repaired":
         stored = mender.store.versions(mender.name)[0]
         run = Sandbox().run(stored.code, scenario.render(heldout))
         if run.ok and all(o.ok for o in run.outcomes):
             models, errors = coerce([r for o in run.outcomes for r in o.records], Product)
-            heldout_recall = 0.0 if errors else recall(dump(models), heldout)
+            if errors:
+                heldout_recall = 0.0
+            else:
+                score = agreement(dump(models), heldout, match_on=["sku"])
+                heldout_recall, heldout_mismatches = score.recall, score.field_mismatches
         else:
             heldout_recall = 0.0
 
@@ -187,8 +196,27 @@ def run_scenario(scenario: Scenario, llm: Any, attempts: int) -> Row:
         slim_ratio=slim_ratio,
         slim_sku_coverage=coverage,
         failure=failure[:300],
+        heldout_field_mismatches=heldout_mismatches,
+        extract_field_mismatches=_extract_mismatches(heal, train),
         attempt_failures=[a.problem[:200] for a in heal.attempts if not a.accepted] if heal else [],
     )
+
+
+def _extracted(heal: Any) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for call in heal.calls if heal is not None else []:
+        try:
+            data = json.loads(call.text)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and isinstance(data.get("records"), list):
+            found.extend(data["records"])
+    return found
+
+
+def _extract_mismatches(heal: Any, train: list[dict[str, Any]]) -> dict[str, int]:
+    found = _extracted(heal)
+    return agreement(found, train, match_on=["sku"]).field_mismatches if found else {}
 
 
 def _extract_recall(heal: Any, train: list[dict[str, Any]]) -> float | None:
