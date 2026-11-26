@@ -19,7 +19,15 @@ from ._version import __version__
 from .compare import Agreement, agreement
 from .errors import HealError, LLMError, ParsemendError, SandboxUnavailable, StoreError
 from .gates import GateResult
-from .llm import AnthropicLLM, FakeLLM, LLMRequest, LLMResponse, RecordingLLM, ReplayLLM
+from .llm import (
+    AnthropicLLM,
+    FakeLLM,
+    LLMRequest,
+    LLMResponse,
+    OpenAICompatLLM,
+    RecordingLLM,
+    ReplayLLM,
+)
 from .llm.base import LLM, AsyncLLM
 from .mender import MendableParser, Mender, mendable
 from .policy import DEFAULT_ALLOWED_IMPORTS, check_source
@@ -58,6 +66,7 @@ __all__ = [
     "MendResult",
     "MendableParser",
     "Mender",
+    "OpenAICompatLLM",
     "ParsemendError",
     "ParserStore",
     "ParserTrial",
