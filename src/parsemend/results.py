@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel
@@ -13,7 +14,9 @@ from .validators import ValidationReport
 
 T = TypeVar("T", bound=BaseModel)
 
-Status = Literal["parsed", "repaired", "extracted", "stale"]
+Status = Literal["parsed", "repaired", "extracted", "stale", "skipped"]
+
+SkipReason = Literal["cooldown", "fingerprint", "budget", "in_progress"]
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,35 @@ class Attempt:
     def problem(self) -> str:
         failed = next((g for g in self.gates if not g.passed), None)
         return "" if failed is None else f"{failed.name}: {failed.detail}"
+
+
+@dataclass(frozen=True)
+class HealSkipped:
+    """Why heal control did not heal on this run (see :mod:`parsemend.control`).
+
+    ``reason`` is one of:
+
+    * ``"cooldown"``    recent heals failed; waiting with exponential backoff;
+    * ``"fingerprint"`` a heal already failed on this input's layout;
+    * ``"budget"``      ``max_heals`` or ``max_cost_usd`` for the window is used up;
+    * ``"in_progress"`` another caller is healing this parser and did not
+      finish within ``lock_timeout``.
+    """
+
+    reason: SkipReason
+    detail: str
+    retry_at: float | None = None
+    """When a heal may run again (epoch seconds), if known."""
+    fingerprint: str | None = None
+    """Structural fingerprint of the input."""
+    consecutive_failures: int = 0
+
+    def describe(self) -> str:
+        text = f"heal skipped ({self.reason}): {self.detail}"
+        if self.retry_at is not None:
+            at = datetime.fromtimestamp(self.retry_at, timezone.utc)
+            text += f"; retry after {at.isoformat(timespec='seconds')}"
+        return text
 
 
 @dataclass
@@ -81,7 +113,14 @@ class MendResult(Generic[T]):
     * ``"extracted"`` repair failed, but the extraction model's records passed
       validation, so the data is fresh;
     * ``"stale"``     nothing produced valid data; ``records`` are the last good
-      ones (possibly empty). ``ok`` is False.
+      ones (possibly empty). ``ok`` is False;
+    * ``"skipped"``   every parser failed and heal control did not heal (see
+      ``skipped`` for why); ``records`` are the last good ones (possibly
+      empty). ``ok`` is False.
+
+    ``skipped`` is also set when the repair was skipped but the cheap
+    extraction still ran (``HealPolicy(extract_during_cooldown=True)``) and
+    its records passed validation: then ``status`` is ``"extracted"``.
     """
 
     records: list[T]
@@ -94,6 +133,7 @@ class MendResult(Generic[T]):
     stale_since: str | None = None
     duration: float = 0.0
     meta: dict[str, Any] = field(default_factory=dict)
+    skipped: HealSkipped | None = None
 
     def explain(self) -> str:
         """Multi-line, human-readable account of the run."""
@@ -101,6 +141,8 @@ class MendResult(Generic[T]):
         for t in self.trials:
             mark = "ok" if t.ok else "failed"
             lines.append(f"  parser {t.parser}: {mark}" + (f" - {t.problem}" if t.problem else ""))
+        if self.skipped:
+            lines.append(f"  {self.skipped.describe()}")
         if self.heal:
             h = self.heal
             if h.extract_error:
@@ -117,6 +159,6 @@ class MendResult(Generic[T]):
                 f"  llm calls: {len(h.calls)}, est. cost: "
                 + (f"${cost:.4f}" if cost is not None else "n/a")
             )
-        if self.status == "stale":
+        if self.status in ("stale", "skipped"):
             lines.append(f"  serving last good data from {self.stale_since or 'never'}")
         return "\n".join(lines)

@@ -1,10 +1,11 @@
 """The Mender: run a parser, validate, and heal it when it breaks.
 
 The control flow is written once, as a generator that *yields* effects
-(run the hand parser, run code in the sandbox, call the LLM) and receives
-their results. A small synchronous driver and an asynchronous driver execute
-those effects. That keeps :meth:`Mender.run` and :meth:`Mender.arun`
-behaviourally identical without duplicating the logic.
+(run the hand parser, run code in the sandbox, call the LLM, take or release
+the parser's heal lock) and receives their results. A small synchronous
+driver and an asynchronous driver execute those effects. That keeps
+:meth:`Mender.run` and :meth:`Mender.arun` behaviourally identical without
+duplicating the logic, including heal control (:mod:`parsemend.control`).
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ import inspect
 import json
 import logging
 import re
+import threading
 import time
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,8 +27,11 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from ._locks import HealLock, HeldLock
 from ._version import __version__
+from .control import HealPolicy, HealState, Outcome
 from .errors import HealError, LLMError
+from .fingerprint import structural_fingerprint
 from .gates import CONTROL_INPUT, Evaluation, coerce, dump, evaluate_run, static_gate
 from .llm.base import LLMRequest, LLMResponse
 from .policy import DEFAULT_ALLOWED_IMPORTS
@@ -37,10 +42,10 @@ from .prompts import (
     records_model,
     repair_request,
 )
-from .results import Attempt, HealReport, MendResult, ParserTrial
+from .results import Attempt, HealReport, HealSkipped, MendResult, ParserTrial
 from .sandbox import Sandbox, SandboxLimits, SandboxResult
 from .slim import DEFAULT_KEEP_ATTRS, chunk_text, slim
-from .store import FileStore, ParserStore, StoredParser
+from .store import FileStore, HealStateStore, LastGood, ParserStore, StoredParser
 from .validators import ValidationReport, Validator, run_validators
 
 log = logging.getLogger("parsemend")
@@ -76,12 +81,24 @@ class _Gather:
 
 
 @dataclass(frozen=True)
+class _AcquireLock:
+    """Take this parser's heal lock; the driver sends back True or False."""
+
+    timeout: float
+
+
+@dataclass(frozen=True)
+class _ReleaseLock:
+    pass
+
+
+@dataclass(frozen=True)
 class _Outcome:
     value: Any = None
     error: BaseException | None = None
 
 
-_Effect = _RunHand | _RunSandbox | _CallLLM | _Gather
+_Effect = _RunHand | _RunSandbox | _CallLLM | _Gather | _AcquireLock | _ReleaseLock
 _Flow = Generator[_Effect, Any, "MendResult[Any]"]
 
 
@@ -124,6 +141,12 @@ class Mender(Generic[T]):
             produced (the error carries the last good records). If False,
             return a result with ``status="stale"`` instead.
         max_concurrency: parallel extraction calls in :meth:`arun`.
+        heal_policy: heal control (:class:`~parsemend.control.HealPolicy`):
+            cooldown with exponential backoff after failed heals, no second
+            heal of a layout that already failed, a budget of heals or
+            dollars per window, and how long to wait for a concurrent heal.
+            Default ``HealPolicy()``; ``HealPolicy.disabled()`` heals on
+            every failure.
     """
 
     def __init__(
@@ -151,6 +174,7 @@ class Mender(Generic[T]):
         extract_keep_attrs: Iterable[str] = DEFAULT_KEEP_ATTRS,
         raise_on_failure: bool = True,
         max_concurrency: int = 4,
+        heal_policy: HealPolicy | None = None,
     ) -> None:
         if not (isinstance(schema, type) and issubclass(schema, BaseModel)):
             raise TypeError("schema must be a pydantic.BaseModel subclass")
@@ -183,6 +207,16 @@ class Mender(Generic[T]):
         self.extract_keep_attrs = frozenset(extract_keep_attrs)
         self.raise_on_failure = raise_on_failure
         self.max_concurrency = max_concurrency
+        self.heal_policy = heal_policy if heal_policy is not None else HealPolicy()
+        lock_key = getattr(self.store, "lock_key", None)
+        key: Hashable = lock_key(name) if callable(lock_key) else ("store", id(self.store), name)
+        file_lock = getattr(self.store, "heal_lock", None)
+        self._heal_lock = HealLock(
+            key, functools.partial(file_lock, name) if callable(file_lock) else None
+        )
+        self._state_store: HealStateStore = (
+            self.store if isinstance(self.store, HealStateStore) else _local_state_store(key)
+        )
 
     # ------------------------------------------------------------ public API
 
@@ -207,17 +241,56 @@ class Mender(Generic[T]):
     async def aheal(self, raw: Input) -> MendResult[T]:
         return await self._adrive(self._flow(_inputs(raw), skip_existing=True))
 
+    def heal_state(self) -> HealState:
+        """The persisted heal-control state of this parser (a snapshot)."""
+        return HealState.from_dict(self._state_store.load_heal_state(self.name))
+
+    def reset_heal_state(self, *, budget: bool = False) -> None:
+        """Forget failed heals: cooldown, failure count and failed layouts.
+
+        Use it after changing validators, the schema or the backend. The
+        budget ledger is kept unless ``budget=True``.
+        """
+        held = self._heal_lock.acquire(self.heal_policy.lock_timeout)
+        if held is None:
+            raise TimeoutError(f"{self.name}: a heal is in progress; try again later")
+        try:
+            state = self.heal_state()
+            fresh = HealState(
+                last_attempt_at=state.last_attempt_at,
+                last_success_at=state.last_success_at,
+                ledger=[] if budget else state.ledger,
+            )
+            self._state_store.save_heal_state(self.name, fresh.to_dict())
+        finally:
+            held.release()
+
     # --------------------------------------------------------------- drivers
 
     def _drive(self, flow: _Flow) -> MendResult[T]:
+        held: HeldLock | None = None
         try:
             effect = next(flow)
             while True:
-                effect = flow.send(self._execute(effect))
+                result: Any = None
+                if isinstance(effect, _AcquireLock):
+                    if held is None:
+                        held = self._heal_lock.acquire(effect.timeout)
+                    result = held is not None
+                elif isinstance(effect, _ReleaseLock):
+                    if held is not None:
+                        held.release()
+                        held = None
+                else:
+                    result = self._execute(effect)
+                effect = flow.send(result)
         except StopIteration as stop:
             return stop.value  # type: ignore[no-any-return]
+        finally:
+            if held is not None:
+                held.release()
 
-    def _execute(self, effect: _Effect) -> Any:
+    def _execute(self, effect: _RunHand | _RunSandbox | _CallLLM | _Gather) -> Any:
         if isinstance(effect, _Gather):
             return [self._execute(e) for e in effect.effects]
         try:
@@ -233,14 +306,31 @@ class Mender(Generic[T]):
 
     async def _adrive(self, flow: _Flow) -> MendResult[T]:
         semaphore = asyncio.Semaphore(self.max_concurrency)
+        held: HeldLock | None = None
         try:
             effect = next(flow)
             while True:
-                effect = flow.send(await self._aexecute(effect, semaphore))
+                result: Any = None
+                if isinstance(effect, _AcquireLock):
+                    if held is None:
+                        held = await self._heal_lock.aacquire(effect.timeout)
+                    result = held is not None
+                elif isinstance(effect, _ReleaseLock):
+                    if held is not None:
+                        held.release()
+                        held = None
+                else:
+                    result = await self._aexecute(effect, semaphore)
+                effect = flow.send(result)
         except StopIteration as stop:
             return stop.value  # type: ignore[no-any-return]
+        finally:
+            if held is not None:
+                held.release()
 
-    async def _aexecute(self, effect: _Effect, semaphore: asyncio.Semaphore) -> Any:
+    async def _aexecute(
+        self, effect: _RunHand | _RunSandbox | _CallLLM | _Gather, semaphore: asyncio.Semaphore
+    ) -> Any:
         if isinstance(effect, _Gather):
             return list(
                 await asyncio.gather(*(self._aexecute(e, semaphore) for e in effect.effects))
@@ -300,54 +390,112 @@ class Mender(Generic[T]):
             if self.parser is not None:
                 order = ([*order, None]) if self.prefer_stored else ([None, *order])
             for candidate in order:
-                label = "hand" if candidate is None else candidate.label
-                if candidate is None:
-                    outcome = yield _RunHand(inputs)
-                    raw_records, problem = _hand_records(outcome)
-                else:
-                    outcome = yield _RunSandbox(candidate.code, inputs)
-                    raw_records, problem = _sandbox_records(outcome)
-                models: list[T] = []
-                report: ValidationReport | None = None
-                if not problem:
-                    models, errors = coerce(raw_records, self.schema)
-                    if errors:
-                        problem = (
-                            f"{len(errors)} of {len(raw_records)} records do not match the "
-                            f"schema, e.g. {errors[0]}"
-                        )
-                    else:
-                        report = self._validate(models, last_count)
-                        if not report.ok:
-                            problem = "; ".join(report.problems)
-                trials.append(ParserTrial(label, not problem, problem, len(models)))
-                if not problem:
-                    log.info(
-                        "parsemend[%s]: %s parser OK (%d records)", self.name, label, len(models)
-                    )
-                    self.store.save_last_good(self.name, dump(models), label)
-                    return MendResult(
-                        records=models,
-                        status="parsed",
-                        ok=True,
-                        parser=label,
-                        trials=trials,
-                        validation=report,
-                        duration=time.monotonic() - started,
-                    )
-                log.warning("parsemend[%s]: %s parser failed: %s", self.name, label, problem)
+                trial, models, report = yield from self._try(candidate, inputs, last_count)
+                trials.append(trial)
+                if trial.ok:
+                    yield from self._note_success()
+                    return self._parsed(models, trial.parser, trials, report, started)
 
-        # 2. Heal.
-        heal = HealReport()
+        # 2. Heal, if heal control allows it.
         if self.llm is None:
-            return self._fail(trials, None, last_good, started, "healing is disabled (no llm)")
+            return self._conclude(
+                self._stale(trials, None, last_good, started, "healing is disabled (no llm)")
+            )
+        policy = self.heal_policy
+        fingerprint = structural_fingerprint(inputs)
+        if not (yield _AcquireLock(policy.lock_timeout)):
+            busy = HealSkipped(
+                "in_progress",
+                f"another caller is healing this parser and did not finish within "
+                f"{policy.lock_timeout:g}s",
+                fingerprint=fingerprint,
+            )
+            last_good = self.store.load_last_good(self.name)
+            return self._conclude(self._skip(trials, None, last_good, started, busy))
+
+        # Holding the lock. A concurrent caller may have healed while we waited:
+        # try any parser it stored before healing again.
+        if not skip_existing:
+            tried = {v.label for v in versions}
+            for candidate in self.store.versions(self.name)[: self.max_versions_to_try]:
+                if candidate.label in tried:
+                    continue
+                trial, models, report = yield from self._try(candidate, inputs, last_count)
+                trials.append(trial)
+                if trial.ok:
+                    self._update_state(lambda state, now: state.succeeded(now))
+                    yield _ReleaseLock()
+                    return self._parsed(models, trial.parser, trials, report, started)
+            last_good = self.store.load_last_good(self.name)
+
+        state = self.heal_state()
+        now = policy.clock()
+        skipped = state.check(policy, now, fingerprint, force=skip_existing)
+        if skipped is not None:
+            log.info("parsemend[%s]: %s", self.name, skipped.describe())
+            if skipped.reason == "budget" or not policy.extract_during_cooldown:
+                self._save_state(state)
+                yield _ReleaseLock()
+                return self._conclude(self._skip(trials, None, last_good, started, skipped))
+            result = yield from self._extract_during_cooldown(
+                inputs, state, fingerprint, skipped, trials, last_good, last_count, started
+            )
+            yield _ReleaseLock()
+            return self._conclude(result)
+
+        entry = state.start(now, fingerprint, "heal")
+        self._save_state(state)  # before any LLM call: a crash still counts
+        heal = HealReport()
+        try:
+            result, transient = yield from self._heal(
+                inputs, heal, trials, versions, last_good, last_count, started
+            )
+        except BaseException:
+            # Backs off like a failure, but says nothing about the layout.
+            state.finish(
+                entry, policy, policy.clock(), "interrupted", heal.cost_usd, transient=True
+            )
+            self._save_state(state)
+            raise
+        outcome: Outcome = (
+            "repaired"
+            if result.status == "repaired"
+            else ("extracted" if result.status == "extracted" else "stale")
+        )
+        state.finish(entry, policy, policy.clock(), outcome, heal.cost_usd, transient=transient)
+        self._save_state(state)
+        yield _ReleaseLock()
+        if result.status != "repaired":
+            log.warning(
+                "parsemend[%s]: heal failed (%s); %d consecutive failed heals, "
+                "next heal not before %s",
+                self.name,
+                result.status,
+                state.consecutive_failures,
+                datetime.fromtimestamp(state.next_heal_at or now, timezone.utc).isoformat(
+                    timespec="seconds"
+                ),
+            )
+        return self._conclude(result)
+
+    def _heal(
+        self,
+        inputs: list[str],
+        heal: HealReport,
+        trials: list[ParserTrial],
+        versions: list[StoredParser],
+        last_good: LastGood | None,
+        last_count: int | None,
+        started: float,
+    ) -> Generator[_Effect, Any, tuple[MendResult[T], bool]]:
+        """Steps 2a-2c. Returns the result and whether the failure (if any)
+        came only from the LLM backend, which says nothing about the layout."""
 
         # 2a. Keep data fresh: extract records straight from the input.
-        reference, extraction = yield from self._extract(inputs, heal, last_count)
+        reference, extraction, transient = yield from self._extract(inputs, heal, last_count)
         if reference is None:
-            return self._fail(
-                trials, heal, last_good, started, heal.extract_error or "extraction failed"
-            )
+            reason = heal.extract_error or "extraction failed"
+            return self._stale(trials, heal, last_good, started, reason), transient
 
         # 2b. Repair the code.
         reference_dicts = dump(reference)
@@ -413,7 +561,7 @@ class Mender(Generic[T]):
                     stored.label,
                 )
                 self.store.save_last_good(self.name, dump(evaluation.records), stored.label)
-                return MendResult(
+                repaired: MendResult[T] = MendResult(
                     records=evaluation.records,
                     status="repaired",
                     ok=True,
@@ -423,6 +571,7 @@ class Mender(Generic[T]):
                     validation=evaluation.report,
                     duration=time.monotonic() - started,
                 )
+                return repaired, False
             problem = evaluation.feedback()
             if evaluation.agreement is not None and evaluation.agreement.produced == 0:
                 # The most common cause is a wrong idea of what `raw` looks like.
@@ -441,7 +590,7 @@ class Mender(Generic[T]):
         # 2c. Repair failed, but the extracted data is valid and fresh.
         log.warning("parsemend[%s]: repair failed; serving extracted records", self.name)
         self.store.save_last_good(self.name, reference_dicts, "extracted")
-        return MendResult(
+        extracted: MendResult[T] = MendResult(
             records=reference,
             status="extracted",
             ok=True,
@@ -451,10 +600,124 @@ class Mender(Generic[T]):
             validation=extraction,
             duration=time.monotonic() - started,
         )
+        only_llm_errors = all(a.gates and a.gates[0].name == "llm" for a in heal.attempts)
+        return extracted, only_llm_errors
+
+    def _extract_during_cooldown(
+        self,
+        inputs: list[str],
+        state: HealState,
+        fingerprint: str,
+        skipped: HealSkipped,
+        trials: list[ParserTrial],
+        last_good: LastGood | None,
+        last_count: int | None,
+        started: float,
+    ) -> Generator[_Effect, Any, MendResult[T]]:
+        """The repair is skipped, but cheap extraction keeps the data fresh."""
+        policy = self.heal_policy
+        now = policy.clock()
+        over_budget = state.check_budget(policy, now, fingerprint, kind="extract")
+        if over_budget is not None:
+            self._save_state(state)
+            return self._skip(trials, None, last_good, started, skipped)
+        entry = state.start(now, fingerprint, "extract")
+        self._save_state(state)
+        heal = HealReport()
+        try:
+            reference, extraction, _ = yield from self._extract(inputs, heal, last_count)
+        except BaseException:
+            state.finish(entry, policy, policy.clock(), "interrupted", heal.cost_usd)
+            self._save_state(state)
+            raise
+        outcome: Outcome = "extracted" if reference is not None else "stale"
+        state.finish(entry, policy, policy.clock(), outcome, heal.cost_usd)
+        self._save_state(state)
+        if reference is None:
+            return self._skip(trials, heal, last_good, started, skipped)
+        self.store.save_last_good(self.name, dump(reference), "extracted")
+        return MendResult(
+            records=reference,
+            status="extracted",
+            ok=True,
+            trials=trials,
+            heal=heal,
+            validation=extraction,
+            duration=time.monotonic() - started,
+            skipped=skipped,
+        )
+
+    def _try(
+        self, candidate: StoredParser | None, inputs: list[str], last_count: int | None
+    ) -> Generator[_Effect, Any, tuple[ParserTrial, list[T], ValidationReport | None]]:
+        """Run one existing parser (``None``: the hand parser) and validate."""
+        label = "hand" if candidate is None else candidate.label
+        if candidate is None:
+            outcome = yield _RunHand(inputs)
+            raw_records, problem = _hand_records(outcome)
+        else:
+            outcome = yield _RunSandbox(candidate.code, inputs)
+            raw_records, problem = _sandbox_records(outcome)
+        models: list[T] = []
+        report: ValidationReport | None = None
+        if not problem:
+            models, errors = coerce(raw_records, self.schema)
+            if errors:
+                problem = (
+                    f"{len(errors)} of {len(raw_records)} records do not match the "
+                    f"schema, e.g. {errors[0]}"
+                )
+            else:
+                report = self._validate(models, last_count)
+                if not report.ok:
+                    problem = "; ".join(report.problems)
+        if problem:
+            log.warning("parsemend[%s]: %s parser failed: %s", self.name, label, problem)
+        else:
+            log.info("parsemend[%s]: %s parser OK (%d records)", self.name, label, len(models))
+        return ParserTrial(label, not problem, problem, len(models)), models, report
+
+    def _parsed(
+        self,
+        models: list[T],
+        label: str,
+        trials: list[ParserTrial],
+        report: ValidationReport | None,
+        started: float,
+    ) -> MendResult[T]:
+        self.store.save_last_good(self.name, dump(models), label)
+        return MendResult(
+            records=models,
+            status="parsed",
+            ok=True,
+            parser=label,
+            trials=trials,
+            validation=report,
+            duration=time.monotonic() - started,
+        )
+
+    def _note_success(self) -> Generator[_Effect, Any, None]:
+        """A parser works: reset the cooldown if earlier heals had failed."""
+        if not self.heal_state().troubled:
+            return  # the common case: no lock, no write
+        if (yield _AcquireLock(0)):  # a heal in progress will record its own outcome
+            self._update_state(lambda state, now: state.succeeded(now))
+            yield _ReleaseLock()
+
+    def _update_state(self, change: Callable[[HealState, float], None]) -> None:
+        state = self.heal_state()
+        if state.troubled:
+            change(state, self.heal_policy.clock())
+            self._save_state(state)
+
+    def _save_state(self, state: HealState) -> None:
+        self._state_store.save_heal_state(self.name, state.to_dict())
 
     def _extract(
         self, inputs: list[str], heal: HealReport, last_count: int | None
-    ) -> Generator[_Effect, Any, tuple[list[T] | None, ValidationReport | None]]:
+    ) -> Generator[_Effect, Any, tuple[list[T] | None, ValidationReport | None, bool]]:
+        """Step 2a. Returns records (``None`` on failure), their validation, and
+        whether a failure came only from backend errors."""
         requests: list[LLMRequest] = []
         for raw in inputs:
             chunks = chunk_text(
@@ -468,9 +731,11 @@ class Mender(Generic[T]):
         wrapper = records_model(self.schema)
         found: list[T] = []
         errors: list[str] = []
+        backend_errors = 0
         for outcome in outcomes:
             if outcome.error is not None:
                 errors.append(str(outcome.error))
+                backend_errors += 1
                 continue
             response: LLMResponse = outcome.value
             heal.calls.append(response)
@@ -482,7 +747,7 @@ class Mender(Generic[T]):
             found.extend(parsed.records)  # type: ignore[attr-defined]
         if errors and not found:
             heal.extract_error = errors[0]
-            return None, None
+            return None, None, backend_errors == len(errors)
         records = _dedupe(found, self.match_on)
         heal.extracted = len(records)
         report = self._validate(records, last_count)
@@ -491,8 +756,8 @@ class Mender(Generic[T]):
             heal.extract_error = (
                 f"extracted records failed validation: {'; '.join(report.problems)}"
             )
-            return None, report
-        return records, report
+            return None, report, False
+        return records, report, False
 
     # --------------------------------------------------------------- helpers
 
@@ -558,26 +823,17 @@ class Mender(Generic[T]):
             "tokens_so_far": heal.tokens,
         }
 
-    def _fail(
+    def _stale(
         self,
         trials: list[ParserTrial],
         heal: HealReport | None,
-        last_good: Any,
+        last_good: LastGood | None,
         started: float,
         reason: str,
     ) -> MendResult[T]:
-        records: list[T] = []
-        stale_since = None
-        if last_good is not None:
-            records, errors = coerce(last_good.records, self.schema)
-            stale_since = last_good.saved_at
-            if errors:
-                log.warning(
-                    "parsemend[%s]: %d last-good records no longer fit the schema",
-                    self.name,
-                    len(errors),
-                )
-        result: MendResult[T] = MendResult(
+        """No fresh data: serve the last good records (status ``stale``)."""
+        records, stale_since = self._last_good_records(last_good)
+        return MendResult(
             records=records,
             status="stale",
             ok=False,
@@ -587,21 +843,64 @@ class Mender(Generic[T]):
             duration=time.monotonic() - started,
             meta={"reason": reason},
         )
-        log.error("parsemend[%s]: no fresh data (%s)", self.name, reason)
-        if self.raise_on_failure:
-            tried = ", ".join(f"{t.parser} ({t.problem})" for t in trials) or "no parsers"
-            message = (
-                f"{self.name}: every parser failed and healing did not produce valid data: "
-                f"{reason}. "
-                f"Tried: {tried}. "
-                + (
-                    f"Falling back to {len(records)} last good records from {stale_since}."
-                    if stale_since
-                    else "There is no last good data."
-                )
+
+    def _skip(
+        self,
+        trials: list[ParserTrial],
+        heal: HealReport | None,
+        last_good: LastGood | None,
+        started: float,
+        skipped: HealSkipped,
+    ) -> MendResult[T]:
+        """Heal control said no: serve the last good records (status ``skipped``)."""
+        records, stale_since = self._last_good_records(last_good)
+        reason = skipped.describe()
+        if heal is not None and heal.extract_error:
+            reason += f"; extraction failed: {heal.extract_error}"
+        return MendResult(
+            records=records,
+            status="skipped",
+            ok=False,
+            trials=trials,
+            heal=heal,
+            stale_since=stale_since,
+            duration=time.monotonic() - started,
+            meta={"reason": reason},
+            skipped=skipped,
+        )
+
+    def _last_good_records(self, last_good: LastGood | None) -> tuple[list[T], str | None]:
+        if last_good is None:
+            return [], None
+        records, errors = coerce(last_good.records, self.schema)
+        if errors:
+            log.warning(
+                "parsemend[%s]: %d last-good records no longer fit the schema",
+                self.name,
+                len(errors),
             )
-            raise HealError(message, result)
-        return result
+        return records, last_good.saved_at
+
+    def _conclude(self, result: MendResult[T]) -> MendResult[T]:
+        """Return a result with fresh data; raise or return one without."""
+        if result.ok:
+            return result
+        reason = str(result.meta.get("reason", "unknown"))
+        log.error("parsemend[%s]: no fresh data (%s)", self.name, reason)
+        if not self.raise_on_failure:
+            return result
+        tried = ", ".join(f"{t.parser} ({t.problem})" for t in result.trials) or "no parsers"
+        what = (
+            "healing was skipped"
+            if result.status == "skipped"
+            else ("healing did not produce valid data")
+        )
+        message = f"{self.name}: every parser failed and {what}: {reason}. Tried: {tried}. " + (
+            f"Falling back to {len(result.records)} last good records from {result.stale_since}."
+            if result.stale_since
+            else "There is no last good data."
+        )
+        raise HealError(message, result)
 
 
 # ------------------------------------------------------------------ helpers
@@ -618,6 +917,35 @@ def _inputs(raw: Input) -> list[str]:
     if not items:
         raise ValueError("no inputs")
     return items
+
+
+class _LocalHealState:
+    """Heal state for stores without ``load_heal_state``: per process only."""
+
+    def __init__(self) -> None:
+        self._states: dict[str, dict[str, Any]] = {}
+        self._guard = threading.Lock()
+
+    def load_heal_state(self, name: str) -> dict[str, Any] | None:
+        with self._guard:
+            state = self._states.get(name)
+            return json.loads(json.dumps(state)) if state is not None else None
+
+    def save_heal_state(self, name: str, state: dict[str, Any]) -> None:
+        with self._guard:
+            self._states[name] = json.loads(json.dumps(state))
+
+
+_local_states: dict[Hashable, _LocalHealState] = {}
+_local_states_guard = threading.Lock()
+
+
+def _local_state_store(key: Hashable) -> _LocalHealState:
+    with _local_states_guard:
+        store = _local_states.get(key)
+        if store is None:
+            store = _local_states[key] = _LocalHealState()
+        return store
 
 
 def _hand_records(outcome: _Outcome) -> tuple[list[Any], str]:

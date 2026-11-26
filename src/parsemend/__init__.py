@@ -17,7 +17,9 @@ import logging
 
 from ._version import __version__
 from .compare import Agreement, agreement
+from .control import HealPolicy, HealState
 from .errors import HealError, LLMError, ParsemendError, SandboxUnavailable, StoreError
+from .fingerprint import structural_fingerprint
 from .gates import GateResult
 from .llm import (
     AnthropicLLM,
@@ -31,7 +33,7 @@ from .llm import (
 from .llm.base import LLM, AsyncLLM
 from .mender import MendableParser, Mender, mendable
 from .policy import DEFAULT_ALLOWED_IMPORTS, check_source
-from .results import Attempt, HealReport, MendResult, ParserTrial
+from .results import Attempt, HealReport, HealSkipped, MendResult, ParserTrial
 from .sandbox import Sandbox, SandboxLimits, SandboxResult, sandbox_capabilities
 from .slim import LEAN_KEEP_ATTRS, chunk_text, slim, slim_html, slim_json
 from .store import FileStore, MemoryStore, ParserStore, StoredParser
@@ -58,7 +60,10 @@ __all__ = [
     "FileStore",
     "GateResult",
     "HealError",
+    "HealPolicy",
     "HealReport",
+    "HealSkipped",
+    "HealState",
     "LLMError",
     "LLMRequest",
     "LLMResponse",
@@ -94,6 +99,7 @@ __all__ = [
     "slim",
     "slim_html",
     "slim_json",
+    "structural_fingerprint",
     "unique",
 ]
 

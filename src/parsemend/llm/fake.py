@@ -13,8 +13,10 @@ plumbing, not model quality, and should be labelled that way.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -37,6 +39,10 @@ class FakeLLM:
             the last one repeats), or a function ``(request, n) -> source``
             where ``n`` counts repair requests from 0.
         model: model name reported in responses.
+        cost_usd: estimated cost reported on every response (``None``: unknown,
+            like an unpriced model). For testing cost accounting.
+        delay: seconds each call takes (``time.sleep`` in :meth:`complete`,
+            ``asyncio.sleep`` in :meth:`acomplete`). For testing concurrency.
 
     ``calls`` records every request, for assertions.
     """
@@ -46,15 +52,29 @@ class FakeLLM:
         extract: ExtractScript | None = None,
         repairs: RepairScript | None = None,
         model: str = "fake",
+        cost_usd: float | None = None,
+        delay: float = 0.0,
     ) -> None:
         self.extract = extract
         self.repairs = repairs
         self.model = model
+        self.cost_usd = cost_usd
+        self.delay = delay
         self.calls: list[LLMRequest] = []
         self._repair_count = 0
         self._lock = threading.Lock()
 
     def complete(self, request: LLMRequest) -> LLMResponse:
+        if self.delay:
+            time.sleep(self.delay)
+        return self._answer(request)
+
+    async def acomplete(self, request: LLMRequest) -> LLMResponse:
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return self._answer(request)
+
+    def _answer(self, request: LLMRequest) -> LLMResponse:
         with self._lock:
             self.calls.append(request)
             if request.purpose == "extract":
@@ -74,10 +94,7 @@ class FakeLLM:
                         raise LLMError("FakeLLM repair script is empty")
                     code = self.repairs[min(n, len(self.repairs) - 1)]
                 text = f"```python\n{code}\n```"
-        return LLMResponse(text=text, model=self.model)
-
-    async def acomplete(self, request: LLMRequest) -> LLMResponse:
-        return self.complete(request)
+        return LLMResponse(text=text, model=self.model, cost_usd=self.cost_usd)
 
 
 class RecordingLLM:
