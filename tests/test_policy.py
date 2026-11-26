@@ -85,7 +85,7 @@ def parse(raw: str) -> list[dict[str, Any]]:
         ("def parse(raw):\n    return f'{raw.__class__}'", "underscore"),
         ("def parse(raw):\n    g = (i for i in [])\n    return g.gi_frame", ".gi_frame"),
         ("def parse(raw):\n    return raw.f_back", ".f_back"),
-        ("def parse(raw):\n    _x = 1\n    return []", "underscore"),
+        ("def parse(raw):\n    __x = 1\n    return []", "'__x'"),
         ("class __X__:\n    pass\n" + OK_PREFIX, "dunder"),
         ("def parse(__raw):\n    return []", "'__raw'"),
         (
@@ -96,7 +96,7 @@ def parse(raw: str) -> list[dict[str, Any]]:
         ("from bs4 import sys\n" + OK_PREFIX, "importing 'sys' from 'bs4'"),
         ("from datetime import sys as s\n" + OK_PREFIX, "importing 'sys'"),
         ("from json import *\n" + OK_PREFIX, "star imports"),
-        ("import re as _re\n" + OK_PREFIX, "underscore"),
+        ("import re as __re\n" + OK_PREFIX, "'__re'"),
         (
             "import bs4\ndef parse(raw):\n    match bs4:\n        case object(sys=s):\n            return []\n    return []",
             "attribute 'sys'",
@@ -180,4 +180,16 @@ def test_dunder_strings_are_data_not_code() -> None:
     (getattr, str.format, format_map, vars) is banned separately.
     """
     code = 'def parse(raw):\n    marker = "__NEXT_DATA__"\n    return []\n'
+    assert check_source(code) == []
+
+
+def test_single_underscore_names_are_allowed() -> None:
+    """Regression from live runs: models write `for _ in ...` and private
+    helpers like `_parse_price`. Those are the candidate's own names; only
+    underscore *attributes* and dunder names reach anything dangerous."""
+    code = (
+        "def _price(text):\n    return float(text)\n\n"
+        "def parse(raw):\n    _rows = [1, 2]\n    for _ in _rows:\n        pass\n"
+        "    return [{'p': _price('1')}]\n"
+    )
     assert check_source(code) == []

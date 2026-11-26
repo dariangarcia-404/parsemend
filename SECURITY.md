@@ -36,8 +36,10 @@ Before anything runs, the candidate's AST is checked:
 * no `eval`, `exec`, `compile`, `open`, `__import__`, `getattr`/`setattr`/
   `delattr`, `globals`/`locals`/`vars`, `dir`, `input`, `breakpoint`,
   `memoryview`;
-* no name or attribute starting with `_` (this blocks `__class__`,
-  `__subclasses__`, `__globals__`, `__builtins__` and private module members);
+* no attribute starting with `_` and no name starting with `__` (this blocks
+  `__class__`, `__subclasses__`, `__globals__`, `__builtins__` and private
+  module members; the candidate's own `_helper` functions and `_` variables
+  are fine);
 * no attribute that names a dangerous module reachable from an allowed one
   (`bs4.sys`, `datetime.sys`, `json.codecs`), and no frame or code attributes
   (`gi_frame`, `f_back`, `tb_frame`, ...). The same rules apply to the names in

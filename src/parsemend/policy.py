@@ -12,7 +12,7 @@ Policy, in short:
   ``urllib.parse`` does not allow ``urllib.request``);
 * no dynamic-code or introspection builtins (``eval``, ``exec``, ``open``,
   ``getattr``, ``globals`` ...);
-* no attribute or name that starts with an underscore (blocks ``__class__``,
+* no attribute that starts with an underscore and no ``__dunder`` name (blocks ``__class__``,
   ``__subclasses__``, ``__globals__``, ``_time`` and friends);
 * no attribute that names a dangerous module (``bs4.sys``, ``datetime.sys``);
 * no ``str.format`` / ``format_map`` (format strings can walk attributes);
@@ -168,10 +168,10 @@ def check_source(
             for alias in node.names:
                 if not module_allowed(alias.name, allowed):
                     add(node, f"import of {alias.name!r} is not allowed")
-                if alias.asname and alias.asname.startswith("_"):
+                if alias.asname and alias.asname.startswith("__"):
                     add(
                         node,
-                        f"names starting with an underscore are not allowed ({alias.asname!r})",
+                        f"names starting with '__' are not allowed ({alias.asname!r})",
                     )
         elif isinstance(node, ast.ImportFrom):
             if node.level:
@@ -193,16 +193,19 @@ def check_source(
                     or module_allowed(f"{module}.{alias.name}", allowed)
                 ):
                     add(node, f"import of {module}.{alias.name!r} is not allowed")
-                if alias.asname and alias.asname.startswith("_"):
+                if alias.asname and alias.asname.startswith("__"):
                     add(
                         node,
-                        f"names starting with an underscore are not allowed ({alias.asname!r})",
+                        f"names starting with '__' are not allowed ({alias.asname!r})",
                     )
         elif isinstance(node, ast.Name):
             if node.id in BANNED_NAMES:
                 add(node, f"use of {node.id!r} is not allowed")
-            elif node.id.startswith("_"):
-                add(node, f"names starting with an underscore are not allowed ({node.id!r})")
+            elif node.id.startswith("__"):
+                # Single-underscore names (`_`, `_parse_price`) are the
+                # candidate's own variables and harmless. Dunder names reach
+                # module internals (`__builtins__`, `__loader__`, ...).
+                add(node, f"names starting with '__' are not allowed ({node.id!r})")
         elif isinstance(node, ast.Attribute):
             if node.attr.startswith("_"):
                 add(node, f"attributes starting with an underscore are not allowed (.{node.attr})")
