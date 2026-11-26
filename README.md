@@ -135,8 +135,8 @@ In short:
 * inside it: CPU, file-size and process rlimits (plus memory on Linux), an
   audit hook that denies file access outside the Python installation, sockets,
   subprocesses and `ctypes`, and reduced builtins;
-* on macOS, `sandbox-exec` denies all network, file writes and reads of your
-  home directory; on Linux, a new network namespace when the kernel allows it.
+* on macOS, `sandbox-exec` denies all network, file writes, `exec`, and reads
+  (even `stat`) under your home directory; on Linux, a new network namespace when the kernel allows it.
   `strict_sandbox=True` refuses to run generated code without one of these.
 
 Read [SECURITY.md](SECURITY.md) for the threat model and, more importantly,

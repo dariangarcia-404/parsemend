@@ -18,14 +18,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import threading
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -77,17 +81,31 @@ class SandboxResult:
         return self.error is None and not self.blocked
 
 
-def _macos_profile(read_allow: Iterable[str]) -> str:
+def _macos_profile(read_roots: Iterable[str], executables: Iterable[str]) -> str:
+    """SBPL profile: no network, no writes, no fork, no exec of anything but
+    Python, and nothing under $HOME readable except the Python installation."""
     home = os.path.realpath(os.path.expanduser("~"))
-    allows = "".join(f' (subpath "{_sb_escape(p)}")' for p in sorted(set(read_allow)))
+    roots = sorted(set(read_roots))
+    ancestors: set[str] = set()
+    for r in roots:
+        ancestors.update(str(a) for a in Path(r).parents)
+    subpaths = "".join(f' (subpath "{_sb_escape(p)}")' for p in roots)
+    literals = "".join(f' (literal "{_sb_escape(p)}")' for p in sorted(ancestors))
+    # The interpreter itself, and its installation (framework builds of Python
+    # on macOS re-exec Python.app from inside the framework).
+    exes = "".join(f' (literal "{_sb_escape(p)}")' for p in sorted(set(executables)))
+    exes += f' (subpath "{_sb_escape(os.path.realpath(sys.base_prefix))}")'
     return (
         "(version 1)"
         "(allow default)"
         "(deny network*)"
         "(deny process-fork)"
+        "(deny process-exec*)"
+        f"(allow process-exec{exes})"
         '(deny file-write* (require-not (literal "/dev/null")))'
-        f'(deny file-read-data (subpath "{_sb_escape(home)}"))'
-        f"(allow file-read-data{allows})"
+        f'(deny file-read* (subpath "{_sb_escape(home)}"))'
+        f"(allow file-read*{subpaths})"
+        f"(allow file-read-metadata{literals})"
     )
 
 
@@ -156,16 +174,34 @@ class Sandbox:
         if sys.platform == "darwin":
             sb = shutil.which("sandbox-exec")
             if sb:
-                return [sb, "-p", _macos_profile(self._read_roots()), *cmd]
+                exes = {self.python, os.path.realpath(self.python)}
+                return [sb, "-p", _macos_profile(self._read_roots(), exes), *cmd]
             if self.strict:
                 raise SandboxUnavailable("sandbox-exec not found; cannot isolate network")
         return cmd
 
     def _read_roots(self) -> list[str]:
+        """Directories the child may read: the Python installation, the
+        allowed modules and the runner. Not ``sys.path`` as a whole, which can
+        include the caller's script directory or ``PYTHONPATH`` entries."""
         roots = {str(RUNNER.parent), sys.prefix, sys.base_prefix, sys.exec_prefix}
-        roots.update(p for p in sys.path if p and os.path.isabs(p))
+        paths = sysconfig.get_paths()
+        roots.update(paths[k] for k in ("stdlib", "platstdlib", "purelib", "platlib") if k in paths)
         roots.add(os.path.dirname(os.path.realpath(self.python)))
-        return [os.path.realpath(r) for r in roots]
+        roots.add(os.path.dirname(os.path.realpath(sys.executable)))
+        for entry in self.allowed_imports:
+            top = entry.split(".")[0]
+            try:
+                spec = importlib.util.find_spec(top)
+            except (ImportError, ValueError):
+                continue
+            if spec is None:
+                continue
+            for loc in spec.submodule_search_locations or []:
+                roots.add(loc)
+            if spec.origin and os.path.isabs(spec.origin):
+                roots.add(os.path.dirname(spec.origin))
+        return sorted({os.path.realpath(r) for r in roots if r})
 
     def _request(self, code: str, inputs: Sequence[str], nonce: str) -> bytes:
         return json.dumps(
@@ -193,6 +229,11 @@ class Sandbox:
 
     # -------------------------------------------------------------------- run
 
+    def _cap(self) -> int:
+        # The child enforces max_output_bytes on its own result; the host cap
+        # also covers a child that bypasses that and writes to fd 1 directly.
+        return self.limits.max_output_bytes + 64 * 1024
+
     def run(self, code: str, inputs: Sequence[str]) -> SandboxResult:
         """Run ``parse(raw)`` from ``code`` on every input, synchronously."""
         nonce = secrets.token_hex(16)
@@ -208,18 +249,60 @@ class Sandbox:
                 start_new_session=True,
                 close_fds=True,
             )
+            out, err = bytearray(), bytearray()
+            overflow: list[str] = []
+
+            def pump(stream: Any, buf: bytearray, cap: int, name: str) -> None:
+                while chunk := stream.read(65536):
+                    if len(buf) + len(chunk) > cap:
+                        overflow.append(name)
+                        _kill_group(proc.pid)
+                        proc.kill()
+                        break
+                    buf.extend(chunk)
+
+            readers = [
+                threading.Thread(target=pump, args=(proc.stdout, out, self._cap(), "stdout")),
+                threading.Thread(target=pump, args=(proc.stderr, err, 64 * 1024, "stderr")),
+            ]
+            for t in readers:
+                t.daemon = True
+                t.start()
+            stdin = proc.stdin
+            assert stdin is not None
+            payload = self._request(code, inputs, nonce)
+
+            def feed() -> None:
+                with contextlib.suppress(BrokenPipeError, OSError):
+                    stdin.write(payload)
+                    stdin.close()
+
+            # In a thread too, so a child that never reads cannot block us past the timeout.
+            threading.Thread(target=feed, daemon=True).start()
             try:
-                out, err = proc.communicate(self._request(code, inputs, nonce), self.limits.timeout)
+                proc.wait(self.limits.timeout)
             except subprocess.TimeoutExpired:
                 _kill_group(proc.pid)
                 proc.kill()
-                proc.communicate()
+                proc.wait()
+                for t in readers:
+                    t.join(2)
                 return SandboxResult(
                     outcomes=[],
                     error=f"timed out after {self.limits.timeout:g}s",
                     duration=time.monotonic() - start,
                 )
-        return self._finish(out, err, proc.returncode, nonce, len(inputs), time.monotonic() - start)
+            for t in readers:
+                t.join(5)
+        if overflow:
+            return SandboxResult(
+                outcomes=[],
+                error=f"sandbox wrote more than the output limit to {overflow[0]}; killed",
+                duration=time.monotonic() - start,
+            )
+        return self._finish(
+            bytes(out), bytes(err), proc.returncode, nonce, len(inputs), time.monotonic() - start
+        )
 
     async def arun(self, code: str, inputs: Sequence[str]) -> SandboxResult:
         """Async version of :meth:`run`."""
@@ -236,9 +319,38 @@ class Sandbox:
                 start_new_session=True,
                 close_fds=True,
             )
+            overflow: list[str] = []
+
+            async def pump(stream: asyncio.StreamReader, cap: int, name: str) -> bytes:
+                buf = bytearray()
+                while chunk := await stream.read(65536):
+                    if len(buf) + len(chunk) > cap:
+                        overflow.append(name)
+                        _kill_group(proc.pid)
+                        with contextlib.suppress(ProcessLookupError):
+                            proc.kill()
+                        break
+                    buf.extend(chunk)
+                return bytes(buf)
+
+            async def feed() -> None:
+                assert proc.stdin is not None
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    proc.stdin.write(self._request(code, inputs, nonce))
+                    await proc.stdin.drain()
+                    proc.stdin.close()
+
+            assert proc.stdout is not None
+            assert proc.stderr is not None
             try:
-                out, err = await asyncio.wait_for(
-                    proc.communicate(self._request(code, inputs, nonce)), self.limits.timeout
+                _, out, err, _ = await asyncio.wait_for(
+                    asyncio.gather(
+                        feed(),
+                        pump(proc.stdout, self._cap(), "stdout"),
+                        pump(proc.stderr, 64 * 1024, "stderr"),
+                        proc.wait(),
+                    ),
+                    self.limits.timeout,
                 )
             except asyncio.TimeoutError:
                 _kill_group(proc.pid)
@@ -250,31 +362,45 @@ class Sandbox:
                     error=f"timed out after {self.limits.timeout:g}s",
                     duration=time.monotonic() - start,
                 )
+        if overflow:
+            return SandboxResult(
+                outcomes=[],
+                error=f"sandbox wrote more than the output limit to {overflow[0]}; killed",
+                duration=time.monotonic() - start,
+            )
         rc = proc.returncode if proc.returncode is not None else -1
         return self._finish(out, err, rc, nonce, len(inputs), time.monotonic() - start)
 
     def _finish(
         self, out: bytes, err: bytes, returncode: int, nonce: str, n_inputs: int, duration: float
     ) -> SandboxResult:
-        text = out.decode("utf-8", errors="replace")
-        marker = text.rfind(nonce)
-        if marker < 0:
+        header = re.search(rb"(?:^|\n)" + nonce.encode() + rb" (\d+)\n", out)
+        if header is None:
             why = _describe_exit(returncode)
             tail = err.decode("utf-8", errors="replace").strip().splitlines()[-3:]
             detail = f"; stderr: {' | '.join(tail)}" if tail else ""
             return SandboxResult(outcomes=[], error=f"{why}{detail}", duration=duration)
+        size = int(header.group(1))
+        body = out[header.end() : header.end() + size]
         try:
-            data = json.loads(text[marker + len(nonce) :])
-        except json.JSONDecodeError as e:
+            data = json.loads(body.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
             return SandboxResult(
                 outcomes=[], error=f"unreadable sandbox output: {e}", duration=duration
             )
-        outcomes = [
-            InputOutcome(ok=True, records=item["records"])
-            if item.get("ok")
-            else InputOutcome(ok=False, error=item.get("error", "unknown error"))
-            for item in data.get("inputs", [])
-        ]
+        if not isinstance(data, dict):
+            return SandboxResult(outcomes=[], error="malformed sandbox output", duration=duration)
+        try:
+            outcomes = [
+                InputOutcome(ok=True, records=list(item["records"]))
+                if item.get("ok")
+                else InputOutcome(ok=False, error=str(item.get("error", "unknown error")))
+                for item in data.get("inputs", [])
+            ]
+        except (TypeError, KeyError, AttributeError):
+            return SandboxResult(outcomes=[], error="malformed sandbox output", duration=duration)
+        if any(not all(isinstance(r, dict) for r in o.records) for o in outcomes):
+            return SandboxResult(outcomes=[], error="malformed sandbox output", duration=duration)
         error = data.get("fatal")
         if error is None and len(outcomes) != n_inputs:
             error = f"sandbox returned {len(outcomes)} results for {n_inputs} inputs"
@@ -285,9 +411,9 @@ class Sandbox:
             error = error or f"strict mode: network isolation unavailable ({isolation['network']})"
         return SandboxResult(
             outcomes=outcomes,
-            error=error,
-            blocked=list(data.get("blocked", [])),
-            stdout=data.get("stdout", ""),
+            error=str(error) if error is not None else None,
+            blocked=[str(b) for b in data.get("blocked", [])][:50],
+            stdout=str(data.get("stdout", ""))[:2000],
             duration=duration,
             isolation=isolation,
         )

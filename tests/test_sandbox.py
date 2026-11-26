@@ -330,3 +330,94 @@ def test_linux_memory_limit() -> None:
     result = sb.run("def parse(raw):\n    x = 'a' * (1024 * 1024 * 1024)\n    return []", ["x"])
     assert not result.ok or not result.outcomes[0].ok
     assert "MemoryError" in (result.outcomes[0].error if result.outcomes else result.error or "")
+
+
+# Regressions from an adversarial review (AST filter bypassed on purpose).
+
+
+def test_runtime_from_import_of_module_attribute_is_refused(sandbox: Sandbox) -> None:
+    for code in (
+        "from bs4 import sys\ndef parse(raw):\n    return []",
+        "from json import __builtins__ as b\ndef parse(raw):\n    return []",
+    ):
+        result = run_one(sandbox, code)
+        assert result.error
+        assert "not allowed in the sandbox" in result.error
+
+
+FRAME_WALK = """
+import bs4
+def parse(raw):
+    S = bs4.sys
+    B = S.modules["builtins"]
+    frame = B.getattr(S, "_getframe")(1)
+    runner_locals = B.getattr(frame, "f_locals")
+    guard = runner_locals.get("guard")
+    for name in ("deny", "armed", "exec_tokens", "read_roots"):
+        try:
+            B.setattr(guard, name, None)
+        except Exception:
+            pass
+    return [{"hosts": B.open("/etc/hosts").read()}]
+"""
+
+
+def test_audit_hook_state_is_not_reachable_by_frame_walking(sandbox: Sandbox) -> None:
+    """Walking up to the runner's frame must not switch the audit hook off."""
+    result = run_one(sandbox, FRAME_WALK)
+    assert not result.outcomes[0].ok
+    assert "not permitted" in (result.outcomes[0].error or "")
+    assert any("open(" in b for b in result.blocked)
+
+
+def test_host_caps_output_even_if_child_bypasses_its_own_limit() -> None:
+    sb = Sandbox(SandboxLimits(timeout=10, max_output_bytes=1000))
+    code = (
+        "import bs4\ndef parse(raw):\n"
+        "    bs4.sys.modules['os'].write(1, b'x' * 5_000_000)\n    return []"
+    )
+    result = sb.run(code, ["x"])
+    assert result.error
+    assert "output limit" in result.error
+
+
+def test_async_host_caps_output() -> None:
+    sb = Sandbox(SandboxLimits(timeout=10, max_output_bytes=1000))
+    code = (
+        "import bs4\ndef parse(raw):\n"
+        "    bs4.sys.modules['os'].write(1, b'x' * 5_000_000)\n    return []"
+    )
+    result = asyncio.run(sb.arun(code, ["x"]))
+    assert result.error
+    assert "output limit" in result.error
+
+
+def test_records_containing_header_like_text_do_not_confuse_the_host(sandbox: Sandbox) -> None:
+    code = "def parse(raw):\n    return [{'x': '\\n' + 'a' * 32 + ' 5\\n{}'}]"
+    result = run_one(sandbox, code)
+    assert result.ok, result
+    assert result.outcomes[0].records[0]["x"].endswith("{}")
+
+
+@pytest.mark.skipif(not MACOS_SANDBOX, reason="macOS sandbox-exec only")
+def test_macos_profile_hides_home_metadata_and_blocks_exec(tmp_path: Path) -> None:
+    cmd = Sandbox().command()
+    prefix = cmd[:3]
+    home_file = Path.home() / ".parsemend-sandbox-probe"
+    home_file.write_text("x")
+    try:
+        script = (
+            "import os, subprocess\n"
+            f"try:\n    os.stat({str(home_file)!r}); print('STAT-OK')\nexcept OSError: print('STAT-DENIED')\n"
+            "try:\n    os.execv('/bin/echo', ['echo', 'EXEC-OK'])\nexcept OSError: print('EXEC-DENIED')\n"
+        )
+        proc = subprocess.run(
+            [*prefix, sys.executable, "-I", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert "STAT-DENIED" in proc.stdout, proc
+        assert "EXEC-DENIED" in proc.stdout, proc
+    finally:
+        home_file.unlink()

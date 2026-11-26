@@ -168,17 +168,36 @@ def check_source(
             for alias in node.names:
                 if not module_allowed(alias.name, allowed):
                     add(node, f"import of {alias.name!r} is not allowed")
+                if alias.asname and alias.asname.startswith("_"):
+                    add(
+                        node,
+                        f"names starting with an underscore are not allowed ({alias.asname!r})",
+                    )
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 add(node, "relative imports are not allowed")
                 continue
             module = node.module or ""
-            if module_allowed(module, allowed):
-                continue
-            # `from urllib import parse` is fine when "urllib.parse" is allowed.
             for alias in node.names:
-                if not module_allowed(f"{module}.{alias.name}", allowed):
+                # `from bs4 import sys` is an attribute lookup on an allowed module:
+                # it gets the same checks as `bs4.sys`.
+                if alias.name == "*":
+                    add(node, "star imports are not allowed")
+                elif alias.name.startswith("_"):
+                    add(node, f"importing private names is not allowed ({alias.name!r})")
+                elif alias.name in BANNED_ATTRIBUTES:
+                    add(node, f"importing {alias.name!r} from {module!r} is not allowed")
+                elif not (
+                    module_allowed(module, allowed)
+                    # `from urllib import parse` is fine when "urllib.parse" is allowed.
+                    or module_allowed(f"{module}.{alias.name}", allowed)
+                ):
                     add(node, f"import of {module}.{alias.name!r} is not allowed")
+                if alias.asname and alias.asname.startswith("_"):
+                    add(
+                        node,
+                        f"names starting with an underscore are not allowed ({alias.asname!r})",
+                    )
         elif isinstance(node, ast.Name):
             if node.id in BANNED_NAMES:
                 add(node, f"use of {node.id!r} is not allowed")
@@ -200,8 +219,8 @@ def check_source(
         elif isinstance(node, ast.MatchClass):
             # `case object(__class__=x)` performs attribute lookups by name.
             for name in node.kwd_attrs:
-                if name.startswith("_"):
-                    add(node, f"match patterns on private attributes are not allowed ({name!r})")
+                if name.startswith("_") or name in BANNED_ATTRIBUTES:
+                    add(node, f"match patterns on attribute {name!r} are not allowed")
 
     entry = [
         n

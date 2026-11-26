@@ -34,6 +34,7 @@ import io
 import json
 import os
 import sys
+from collections.abc import Callable
 from typing import Any
 
 CANDIDATE_FILENAME = "<candidate>"
@@ -215,31 +216,44 @@ def isolate_network() -> str:
 
 
 class Guard:
-    """Audit hook state. Installed right before the candidate runs; never removed.
+    """Handle on the audit hook, held by the runner.
 
-    ``sys._getframe`` is permitted because libraries use it for warnings
-    (bs4 computes warning stack levels with ``inspect.stack()``). That means
-    candidate code that defeats the AST filter could walk frames; the
-    process-level layers (rlimits, namespaces, sandbox-exec) do not depend on
-    this hook, and SECURITY.md says so.
+    The hook's policy state (exec allowance, read roots, allow-list) lives
+    only in the closure of the hook function, which nothing in Python can
+    reach: there is no API to list audit hooks, and ``gc.get_referrers``/
+    ``gc.get_objects`` are denied. Candidate code that walks frames (bs4 needs
+    ``sys._getframe`` for warnings, so it is permitted) can reach this handle,
+    but all it can do with it is clear the ``blocked`` record or let
+    traceback attributes be read; it cannot switch the hook off.
     """
 
-    def __init__(self, read_roots: list[str], allowed: list[str]) -> None:
-        self.allowed = allowed
-        self.trusted = False
-        self.exec_tokens = 0
-        self.blocked: list[str] = []
-        self.read_roots = tuple(r.rstrip(os.sep) + os.sep for r in read_roots if r)
+    def __init__(self, blocked: list[str], set_trusted: Callable[[bool], None]) -> None:
+        self.blocked = blocked
+        self.set_trusted = set_trusted
 
-    def hook(self, event: str, args: tuple[Any, ...]) -> None:
+
+def install_guard(read_roots: list[str], allowed: list[str]) -> Guard:
+    """Install the audit hook (it can never be removed) and return its handle."""
+    blocked: list[str] = []
+    roots = tuple(r.rstrip(os.sep) + os.sep for r in read_roots if r)
+    allowed_t = tuple(allowed)
+    exec_tokens = [1]  # our own exec() of the candidate module
+    trusted = [False]
+
+    def deny(what: str) -> None:
+        if len(blocked) < 50:
+            blocked.append(what)
+        raise PermissionError(f"parsemend sandbox: {what} is not permitted")
+
+    def hook(event: str, args: tuple[Any, ...]) -> None:
         if (
-            self.trusted
+            trusted[0]
             and event == "object.__getattr__"
             and args[1:2] in (("tb_frame",), ("f_code",))
         ):
             return
-        if event == "exec" and self.exec_tokens > 0:
-            self.exec_tokens -= 1
+        if event == "exec" and exec_tokens[0] > 0:
+            exec_tokens[0] -= 1
             return
         if event == "open":
             path, mode = ((*args, None, None))[:2]
@@ -248,30 +262,30 @@ class Guard:
                 readonly = mode is None or (
                     isinstance(mode, str) and "r" in mode and not set("wax+") & set(mode)
                 )
-                real = os.path.realpath(spath)
-                if readonly and real.startswith(self.read_roots):
+                if readonly and os.path.realpath(spath).startswith(roots):
                     return
-            self.deny(f"open({path!r}, {mode!r})")
+            deny(f"open({path!r}, {mode!r})")
         if event == "import" and args and isinstance(args[0], str):
             name = args[0]
-            if module_allowed(name, self.allowed) or name.startswith(SAFE_LAZY_IMPORTS):
+            if module_allowed(name, list(allowed_t)) or name.startswith(SAFE_LAZY_IMPORTS):
                 return
-            self.deny(f"import {name}")
+            deny(f"import {name}")
         if event in ("os.listdir", "os.scandir") and args:
             target = args[0]
             if isinstance(target, (str, bytes)) and os.path.realpath(
                 os.fsdecode(target)
-            ).startswith(self.read_roots):
+            ).startswith(roots):
                 return  # the import system scanning the Python installation
         if event.startswith(DENIED_EVENT_PREFIXES):
             if event.startswith("object.") and len(args) > 1:
-                self.deny(f"{event}({args[1]!r})")
-            self.deny(event)
+                deny(f"{event}({args[1]!r})")
+            deny(event)
 
-    def deny(self, what: str) -> None:
-        if len(self.blocked) < 50:
-            self.blocked.append(what)
-        raise PermissionError(f"parsemend sandbox: {what} is not permitted")
+    def set_trusted(flag: bool) -> None:
+        trusted[0] = flag
+
+    sys.addaudithook(hook)
+    return Guard(blocked, set_trusted)
 
 
 _DATE_TYPES: tuple[type, ...] = ()
@@ -322,7 +336,7 @@ def describe_exception(exc: BaseException, guard: Guard, source_lines: list[str]
     except Exception:
         head = "exception (unprintable)"
     frames: list[str] = []
-    guard.trusted = True
+    guard.set_trusted(True)
     try:
         tb = exc.__traceback__
         while tb is not None:
@@ -335,7 +349,7 @@ def describe_exception(exc: BaseException, guard: Guard, source_lines: list[str]
     except Exception:
         pass
     finally:
-        guard.trusted = False
+        guard.set_trusted(False)
     return head + ("\n  " + "\n  ".join(frames[-3:]) if frames else "")
 
 
@@ -363,7 +377,7 @@ def main() -> int:
     read_roots = sorted(
         {p for p in sys.path if p and os.path.isabs(p)} | {sys.prefix, sys.base_prefix}
     )
-    guard = Guard([os.path.realpath(p) for p in read_roots], allowed)
+    real_roots = [os.path.realpath(p) for p in read_roots]
 
     real_import = builtins.__import__
 
@@ -385,9 +399,19 @@ def main() -> int:
             or (name.startswith(SAFE_LAZY_IMPORTS) and name in sys.modules)
         )
         if not ok:
-            guard.blocked.append(f"import {name}")
             raise ImportError(f"import of {name!r} is not allowed in the sandbox")
-        return real_import(name, globals, locals, fromlist, level)
+        module = real_import(name, globals, locals, fromlist, level)
+        # `from bs4 import sys`: a fromlist name is an attribute lookup on an
+        # allowed module, so it must not be private or another module.
+        for item in () if name.startswith(SAFE_LAZY_IMPORTS) else (fromlist or ()):
+            if item.startswith("_") or item == "*":
+                raise ImportError(f"importing {item!r} from {name!r} is not allowed in the sandbox")
+            value = vars(module).get(item)
+            if type(value) is type(sys) and not module_allowed(value.__name__, allowed):
+                raise ImportError(
+                    f"importing module {value.__name__!r} is not allowed in the sandbox"
+                )
+        return module
 
     safe_builtins = {k: v for k, v in vars(builtins).items() if k not in SAFE_BUILTIN_DENY}
     safe_builtins["__import__"] = guarded_import
@@ -398,8 +422,7 @@ def main() -> int:
     sys.stderr = captured
 
     result: dict[str, Any] = {"inputs": [], "network": network, "limits": applied}
-    guard.exec_tokens = 1
-    sys.addaudithook(guard.hook)
+    guard = install_guard(real_roots, allowed)
     try:
         exec(code_obj, namespace)
         parse = namespace.get(request.get("entrypoint", "parse"))
@@ -442,7 +465,10 @@ def main() -> int:
                 "limits": applied,
             }
         )
-    real_stdout.buffer.write((nonce + payload).encode("utf-8"))
+    data = payload.encode("utf-8")
+    # Frame: "<nonce> <length>\n<payload>". The host reads exactly <length> bytes
+    # after the first header line that starts with the nonce.
+    real_stdout.buffer.write(f"{nonce} {len(data)}\n".encode() + data)
     real_stdout.flush()
     return 0
 
