@@ -105,3 +105,32 @@ def test_memory_store() -> None:
     assert [v.provenance["x"] for v in store.versions("a")] == [2, 1]
     store.save_last_good("a", [{"r": 1}], "v0002")
     assert store.load_last_good("a").records == [{"r": 1}]  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("kind", ["file", "memory"])
+def test_heal_state_roundtrip(tmp_path: Path, kind: str) -> None:
+    store = FileStore(tmp_path) if kind == "file" else MemoryStore()
+    assert store.load_heal_state("shop") is None
+    state = {"consecutive_failures": 2, "failed_fingerprints": {"abc": 1.5}}
+    store.save_heal_state("shop", state)
+    loaded = store.load_heal_state("shop")
+    assert loaded == state
+    assert loaded is not state  # a copy, not shared
+    assert store.load_heal_state("other") is None
+
+
+def test_unreadable_heal_state_starts_afresh(
+    file_store: FileStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    file_store.save_heal_state("shop", {"consecutive_failures": 1})
+    (file_store.root / "shop" / "heal_state.json").write_text("{nope")
+    assert file_store.load_heal_state("shop") is None
+    assert "heal state afresh" in caplog.text
+
+
+def test_file_store_lock_key_is_per_directory_and_name(tmp_path: Path) -> None:
+    a = FileStore(tmp_path / "s")
+    b = FileStore(str(tmp_path / "s" / ".." / "s"))
+    assert a.lock_key("shop") == b.lock_key("shop")
+    assert a.lock_key("shop") != a.lock_key("other")
+    assert a.lock_key("shop") != FileStore(tmp_path / "t").lock_key("shop")

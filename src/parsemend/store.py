@@ -10,6 +10,8 @@
           v0002.py
           v0002.json
         last_good.json  # records from the most recent successful run
+        heal_state.json # heal control: failures, cooldown, fingerprints, cost ledger
+        heal.lock       # advisory lock file: one heal at a time across processes
 
 Versions are immutable and numbered; a new version never overwrites an old
 one (claimed with ``O_CREAT | O_EXCL``, so concurrent processes cannot both
@@ -36,6 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from ._locks import FileLock
 from .errors import StoreError
 
 log = logging.getLogger("parsemend")
@@ -93,6 +96,20 @@ class ParserStore(Protocol):
     def load_last_good(self, name: str) -> LastGood | None: ...
 
     def save_last_good(self, name: str, records: Sequence[dict[str, Any]], source: str) -> None: ...
+
+
+@runtime_checkable
+class HealStateStore(Protocol):
+    """Optional store methods for heal control (see :mod:`parsemend.control`).
+
+    ``FileStore`` and ``MemoryStore`` implement them. A custom
+    :class:`ParserStore` without them still works: its heal state is then kept
+    in memory, per process.
+    """
+
+    def load_heal_state(self, name: str) -> dict[str, Any] | None: ...
+
+    def save_heal_state(self, name: str, state: dict[str, Any]) -> None: ...
 
 
 def _header(name: str, version: int, provenance: dict[str, Any]) -> str:
@@ -207,6 +224,30 @@ class FileStore:
         }
         _atomic_write(path, json.dumps(payload, ensure_ascii=False, default=str))
 
+    def load_heal_state(self, name: str) -> dict[str, Any] | None:
+        path = self._dir(name) / "heal_state.json"
+        try:
+            data = json.loads(path.read_text("utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:
+            log.warning("parsemend: unreadable %s, starting heal state afresh: %s", path, e)
+            return None
+        return data if isinstance(data, dict) else None
+
+    def save_heal_state(self, name: str, state: dict[str, Any]) -> None:
+        path = self._dir(name) / "heal_state.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(path, json.dumps(state, indent=2, sort_keys=True))
+
+    def heal_lock(self, name: str) -> FileLock:
+        """A fresh inter-process lock for healing ``name`` (not yet acquired)."""
+        return FileLock(self._dir(name) / "heal.lock")
+
+    def lock_key(self, name: str) -> tuple[str, str, str]:
+        """Key under which in-process callers share one heal lock."""
+        return ("file", str(self.root.resolve()), check_name(name))
+
 
 class MemoryStore:
     """In-memory store for tests and one-off scripts."""
@@ -214,6 +255,7 @@ class MemoryStore:
     def __init__(self) -> None:
         self._parsers: dict[str, list[StoredParser]] = {}
         self._last_good: dict[str, LastGood] = {}
+        self._heal_state: dict[str, dict[str, Any]] = {}
 
     def versions(self, name: str) -> list[StoredParser]:
         return list(reversed(self._parsers.get(name, [])))
@@ -229,6 +271,13 @@ class MemoryStore:
 
     def save_last_good(self, name: str, records: Sequence[dict[str, Any]], source: str) -> None:
         self._last_good[name] = LastGood(list(records), _now(), source)
+
+    def load_heal_state(self, name: str) -> dict[str, Any] | None:
+        state = self._heal_state.get(name)
+        return json.loads(json.dumps(state)) if state is not None else None
+
+    def save_heal_state(self, name: str, state: dict[str, Any]) -> None:
+        self._heal_state[name] = json.loads(json.dumps(state))
 
 
 def _now() -> str:
