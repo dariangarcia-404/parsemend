@@ -213,6 +213,22 @@ def isolate_network() -> str:
         return "namespace"
     except Exception as e:
         return f"unavailable: {type(e).__name__}: {e}"
+    finally:
+        forget_modules("ctypes", "_ctypes")
+
+
+def forget_modules(*names: str) -> None:
+    """Drop modules (and their submodules) the runner used before arming the hook.
+
+    The audit hook sees an ``import`` event only when a module is actually
+    loaded. Anything left in ``sys.modules`` would be handed to candidate code
+    without the hook being consulted, so trusted setup must not leave
+    dangerous modules cached.
+    """
+    for key in [
+        k for k in sys.modules if k in names or k.startswith(tuple(n + "." for n in names))
+    ]:
+        del sys.modules[key]
 
 
 class Guard:

@@ -162,7 +162,11 @@ Be clear about these before you rely on parsemend:
   `from bs4 import sys`, and which then switched the hook off through a
   mutable guard object. All three holes are closed and covered by regression
   tests, but expect more of this kind. The process and OS layers do not rely
-  on the hook.
+  on the hook. A second gap was found by the first Linux test run: the runner
+  imported `ctypes` to unshare namespaces before arming the hook, so a later
+  `import ctypes` returned the cached module without an `import` audit event.
+  `ctypes` calls were still denied by their own audit events, but the import
+  itself should be blocked; the runner now drops modules it used during setup.
 * **Linux file reads.** Without `sandbox-exec`'s equivalent, a candidate that
   defeats both the static check and the audit hook could read any file your
   user can read and return its contents as record values. Run with a

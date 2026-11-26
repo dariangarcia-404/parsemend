@@ -421,3 +421,25 @@ def test_macos_profile_hides_home_metadata_and_blocks_exec(tmp_path: Path) -> No
         assert "EXEC-DENIED" in proc.stdout, proc
     finally:
         home_file.unlink()
+
+
+def test_runner_forgets_modules_used_before_the_hook() -> None:
+    # On Linux the runner imports ctypes to unshare namespaces before arming the
+    # audit hook. A module left in sys.modules is handed to candidate code
+    # without an "import" audit event, so the runner must drop it again.
+    import sys
+    import types
+
+    from parsemend import _runner
+
+    sys.modules["pm_probe"] = types.ModuleType("pm_probe")
+    sys.modules["pm_probe.sub"] = types.ModuleType("pm_probe.sub")
+    sys.modules["pm_probe_other"] = types.ModuleType("pm_probe_other")
+    try:
+        _runner.forget_modules("pm_probe")
+        assert "pm_probe" not in sys.modules
+        assert "pm_probe.sub" not in sys.modules
+        assert "pm_probe_other" in sys.modules
+    finally:
+        for key in ("pm_probe", "pm_probe.sub", "pm_probe_other"):
+            sys.modules.pop(key, None)
