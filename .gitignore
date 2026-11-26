@@ -11,4 +11,5 @@ dist/
 # runtime stores created by the example and benchmark runs
 .parsemend/
 benchmarks/results/*.json
-!benchmarks/results/fake-oracle.json
+benchmarks/recordings/
+!benchmarks/results/fake-*.json
