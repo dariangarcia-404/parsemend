@@ -18,11 +18,15 @@ Backends:
                 the gates must reject every candidate. NOT a model result.
 * ``anthropic`` Claude via the Anthropic SDK (needs credentials). Responses
                 are recorded to ``benchmarks/recordings/``.
-* ``replay``    replay a recording made with ``anthropic`` (``--recording``).
+* ``openai-compat`` any OpenAI-compatible server, e.g. Ollama
+                (``--base-url``, ``--extract-model``, ``--repair-model``).
+                Recorded the same way.
+* ``replay``    replay a recording made by a live backend (``--recording``).
 
 Usage::
 
     python benchmarks/run.py --backend oracle
+    python benchmarks/run.py --backend openai-compat --extract-model gpt-oss:20b
     python benchmarks/run.py --backend anthropic --json benchmarks/results/live.json
 """
 

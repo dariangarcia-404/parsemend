@@ -1,6 +1,6 @@
 {
   "backend": "FakeLLM oracle (harness self-test; NOT a model result)",
-  "generated_at": "2026-11-26T07:21:11+00:00",
+  "generated_at": "2026-11-26T11:02:48+00:00",
   "summary": {
     "scenarios": 10,
     "healed": 10,
@@ -9,7 +9,7 @@
     "total_cost_usd": null,
     "cost_per_heal_usd": null,
     "all_v1_parsers_broken": true,
-    "mean_slim_ratio": 0.931,
+    "mean_slim_ratio": 0.945,
     "min_slim_sku_coverage": 1.0
   },
   "rows": [
@@ -28,10 +28,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.37,
+      "seconds": 0.16,
       "slim_ratio": 0.979,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -49,10 +51,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.47,
+      "seconds": 0.15,
       "slim_ratio": 0.977,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -70,10 +74,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.41,
+      "seconds": 0.15,
       "slim_ratio": 0.978,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -91,10 +97,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.37,
+      "seconds": 0.14,
       "slim_ratio": 0.892,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -112,10 +120,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.4,
+      "seconds": 0.14,
       "slim_ratio": 0.739,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -133,10 +143,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.45,
+      "seconds": 0.16,
       "slim_ratio": 0.948,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -154,10 +166,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.43,
+      "seconds": 0.16,
       "slim_ratio": 0.961,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -175,10 +189,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.39,
-      "slim_ratio": 0.871,
+      "seconds": 0.16,
+      "slim_ratio": 1.011,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -196,10 +212,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.33,
+      "seconds": 0.16,
       "slim_ratio": 0.978,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     },
     {
@@ -217,10 +235,12 @@
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": null,
-      "seconds": 0.34,
+      "seconds": 0.16,
       "slim_ratio": 0.986,
       "slim_sku_coverage": 1.0,
       "failure": "",
+      "heldout_field_mismatches": {},
+      "extract_field_mismatches": {},
       "attempt_failures": []
     }
   ]

@@ -1,0 +1,365 @@
+{
+  "format": "parsemend-recording/1",
+  "entries": [
+    {
+      "purpose": "extract",
+      "fingerprint": "9309180fb8ef0229c4d68b148c1661f8f8b03a9ed321c30cf392a24daa82028d",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2163,
+      "output_tokens": 1744,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "4619a814b4e8379653143aa3aad4835b9d9f88f31186dd0f8d9e2a38c2b42875",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\n\nBASE_URL = \"https://shop.example\"\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"\n    Parse a shop catalog page and return a list of product records.\n\n    Each record contains the keys defined in the schema:\n        sku, name, url, price, in_stock\n    \"\"\"\n    if not raw:\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    rows = soup.select(\"table.product-list tr.catalog-item\")\n    results = []\n\n    for tr in rows:\n        sku_tag = tr.select_one(\"td.item-code\")\n        name_tag = tr.select_one(\"td.item-title a\")\n        cost_tag = tr.select_one(\"td.item-cost\")\n        avail_tag = tr.select_one(\"td.item-availability\")\n\n        if not (sku_tag and name_tag and cost_tag and avail_tag):\n            # skip malformed rows\n            continue\n\n        sku = sku_tag.get_text(strip=True)\n        name = name_tag.get_text(strip=True)\n        href = name_tag.get(\"href\", \"\")\n        url = urljoin(BASE_URL, href)\n\n        price_text = cost_tag.get_text(strip=True).replace(\"$\", \"\").replace(\",\", \"\")\n        try:\n            price = float(price_text)\n        except ValueError:\n            price = 0.0\n\n        availability = avail_tag.get_text(strip=True).lower()\n        in_stock = availability == \"in stock\"\n\n        record = {\n            \"sku\": sku,\n            \"name\": name,\n            \"url\": url,\n            \"price\": price,\n            \"in_stock\": in_stock,\n        }\n        results.append(record)\n\n    return results\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3488,
+      "output_tokens": 519,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "a2742409dd308de4962ef56416baff38ead76597d067504aa049e2cffcfaa197",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1972,
+      "output_tokens": 1861,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "65dd0ce37b2864185ba68a3a98441f08c52977b0d79da6a8b925a26f18b875ad",
+      "text": "```python\nfrom __future__ import annotations\n\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\nfrom typing import List, Dict\n\n\nBASE_URL = \"https://shop.example\"\n\n\ndef parse(raw: str) -> List[Dict[str, object]]:\n    \"\"\"\n    Parse the shop catalog page and return a list of product records.\n\n    Each record contains the keys:\n        sku, name, url, price, in_stock\n    \"\"\"\n    if not raw or not raw.strip():\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    cards = soup.select(\"div.card\")\n    results: List[Dict[str, object]] = []\n\n    for card in cards:\n        link = card.select_one(\"a.card-link\")\n        if link is None:\n            continue\n        href = link.get(\"href\", \"\")\n        url = urljoin(BASE_URL, href)\n\n        name_tag = link.find(\"h3\")\n        if name_tag is None:\n            continue\n        name = name_tag.get_text(strip=True)\n\n        meta = card.select_one(\"p.meta\")\n        if meta is None:\n            continue\n        meta_text = meta.get_text(strip=True)\n        sku = meta_text.split(\"#\")[-1].strip()\n\n        price_tag = card.select_one(\"p.amount\")\n        if price_tag is None:\n            continue\n        price_text = price_tag.get_text(strip=True).replace(\"$\", \"\").replace(\",\", \"\")\n        try:\n            price = float(price_text)\n        except ValueError:\n            continue\n\n        badge = card.select_one(\"span.badge\")\n        in_stock = True\n        if badge is not None and \"sold out\" in badge.get_text(strip=True).lower():\n            in_stock = False\n\n        record = {\n            \"sku\": sku,\n            \"name\": name,\n            \"url\": url,\n            \"price\": price,\n            \"in_stock\": in_stock,\n        }\n        results.append(record)\n\n    return results\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3297,
+      "output_tokens": 1357,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "81b5336d8e7cb6d20f220315e9878a26a22cb63b38cb005e6b38875d2ceb193a",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2018,
+      "output_tokens": 1509,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "cf7aec4c6dd3344b337c094a5f9e99185abdbb110fb3cf05c2ddfa7fb232f2be",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\n\nBASE = \"https://shop.example\"\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"Parse a shop catalog page into a list of product records.\"\"\"\n    if not raw or raw.strip() == \"\":\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    out = []\n\n    for prod in soup.select(\"li.product\"):\n        sku = prod.get(\"data-sku\")\n        if sku is None:\n            continue\n\n        name_tag = prod.select_one(\"span.label\")\n        name = name_tag.get_text(strip=True) if name_tag else \"\"\n\n        href = prod.get(\"data-href\", \"\")\n        url = urljoin(BASE, href)\n\n        price_str = prod.get(\"data-price\", \"0\")\n        try:\n            price = float(price_str)\n        except ValueError:\n            price = 0.0\n\n        avail = prod.get(\"data-available\", \"false\").lower()\n        in_stock = avail == \"true\"\n\n        out.append(\n            {\n                \"sku\": sku,\n                \"name\": name,\n                \"url\": url,\n                \"price\": price,\n                \"in_stock\": in_stock,\n            }\n        )\n\n    return out\n```\n",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3343,
+      "output_tokens": 1347,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "d24876b86644645c1ba458cc7bddd796531fa9c3fe3fe1ee6f679db3a01e73cf",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1565,
+      "output_tokens": 1879,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "6b97d55bbafd51ab3fb42dbdba9572c82dfed4445e8ece81b34bc032f18e7bab",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nimport json\nimport urllib.parse\nfrom typing import List, Dict\n\nBASE_URL = \"https://shop.example\"\n\ndef parse(raw: str) -> List[Dict]:\n    \"\"\"\n    Parse a product catalog page and return a list of product records.\n    \"\"\"\n    if not raw:\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    script = soup.find(\"script\", id=\"__NEXT_DATA__\", type=\"application/json\")\n    if script is None:\n        return []\n\n    # The script tag contains JSON; use its text content\n    json_text = script.string or script.get_text()\n    if not json_text:\n        return []\n\n    try:\n        data = json.loads(json_text)\n    except json.JSONDecodeError:\n        return []\n\n    products = (\n        data.get(\"props\", {})\n            .get(\"pageProps\", {})\n            .get(\"products\", [])\n    )\n    if not isinstance(products, list):\n        return []\n\n    result = []\n    for p in products:\n        sku = p.get(\"id\")\n        name = p.get(\"title\")\n        slug = p.get(\"slug\")\n        if not all([sku, name, slug]):\n            continue  # skip incomplete entries\n\n        url = urllib.parse.urljoin(BASE_URL, slug)\n\n        price = p.get(\"pricing\", {}).get(\"amount\")\n        if price is None:\n            continue  # skip if no price\n\n        in_stock = p.get(\"inventory\", {}).get(\"available\", False)\n\n        result.append(\n            {\n                \"sku\": sku,\n                \"name\": name,\n                \"url\": url,\n                \"price\": float(price),\n                \"in_stock\": bool(in_stock),\n            }\n        )\n\n    return result\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2890,
+      "output_tokens": 854,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "d3a8fed6401a21b292bcb1378fb68e3513047ac4abc344b5fa4b10021c44400c",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1468,
+      "output_tokens": 1658,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "537cf2565f1465b4e5b4ae383fa2098fccabf84e3b24c61bca6f0163e83d2ccb",
+      "text": "```python\nimport json\nfrom typing import List, Dict\n\n\ndef parse(raw: str) -> List[Dict]:\n    \"\"\"\n    Parse the product catalog JSON document and return a list of product records.\n\n    Each record contains the keys:\n        - sku (string)\n        - name (string)\n        - url (string)\n        - price (float, in US dollars)\n        - in_stock (bool)\n\n    Parameters\n    ----------\n    raw : str\n        The raw JSON document as fetched from the shop.\n\n    Returns\n    -------\n    List[Dict]\n        A list of product records.\n    \"\"\"\n    if not raw or not raw.strip():\n        return []\n\n    try:\n        data = json.loads(raw)\n    except json.JSONDecodeError:\n        # If the JSON is malformed, return an empty list as a safe fallback.\n        return []\n\n    items = data.get(\"data\", {}).get(\"items\", [])\n    results: List[Dict] = []\n\n    for item in items:\n        sku = item.get(\"productCode\")\n        name = item.get(\"displayName\")\n        url = item.get(\"links\", {}).get(\"self\")\n\n        # price is stored in cents; convert to dollars.\n        price_cents = item.get(\"priceCents\", 0)\n        price = float(price_cents) / 100.0\n\n        # Consider in stock when stockLevel is greater than zero.\n        stock_level = item.get(\"stockLevel\", 0)\n        in_stock = stock_level > 0\n\n        results.append(\n            {\n                \"sku\": sku,\n                \"name\": name,\n                \"url\": url,\n                \"price\": price,\n                \"in_stock\": in_stock,\n            }\n        )\n\n    return results\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2793,
+      "output_tokens": 862,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "eb6a14c728db4cdb8b02bd77e5719c9a3be3944ecb930e254e3900ae1a8c6f0b",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1214,
+      "output_tokens": 820,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "569bec81854f61c2acaa332227f17939d14917b3f0a1eafa74c3242392ac9863",
+      "text": "{\"records\":[{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1213,
+      "output_tokens": 790,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "41b53fe28e8abfc8340dc0c7e5bd2f3acfc708f1fb10d6807ac23fa4f98d07cd",
+      "text": "{\"records\":[{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 777,
+      "output_tokens": 465,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "a7ce91bfdb92afb3520ca8529fa112e1c13528ad8157e7e53d70de4c0347e98b",
+      "text": "```python\nimport re\nfrom urllib.parse import urljoin\nfrom bs4 import BeautifulSoup\n\nBASE = \"https://shop.example\"\n\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"\n    Parse product listings from a shop catalog page.\n\n    Parameters\n    ----------\n    raw : str\n        Raw HTML document(s) fetched from the shop.  The document may contain\n        multiple catalog pages concatenated together.\n\n    Returns\n    -------\n    list[dict]\n        A list of product dictionaries.  Each dictionary has the keys\n        'sku', 'name', 'url', 'price', and 'in_stock' as described in the\n        schema.  If no products are found an empty list is returned.\n    \"\"\"\n    if not raw:\n        return []\n\n    # Extract each <html>...</html> block.  The original document may\n    # contain multiple pages concatenated together, each starting with\n    # an <html> tag.\n    html_blocks = re.findall(r'(?s)(<html.*?>.*?</html>)', raw)\n    if not html_blocks:\n        return []\n\n    products: list[dict] = []\n\n    for block in html_blocks:\n        soup = BeautifulSoup(block, \"html.parser\")\n        for li in soup.select(\"li.result\"):\n            # Title link\n            a = li.select_one(\"a.result__title\")\n            if a is None:\n                continue\n            name = a.get_text(strip=True)\n            href = a.get(\"href\", \"\")\n            url = urljoin(BASE, href)\n\n            # SKU\n            sku_span = li.select_one(\"span.result__sku\")\n            if sku_span is None:\n                continue\n            sku = sku_span.get_text(strip=True)\n\n            # Price\n            price_span = li.select_one(\"span.result__price\")\n            if price_span is None:\n                continue\n            price_text = price_span.get_text(strip=True)\n            # Expected format: \"USD 773.43\"\n            try:\n                _, price_value = price_text.split(None, 1)\n                price = float(price_value.replace(\",\", \"\"))\n            except Exception:\n                continue\n\n            # Stock status\n            stock_span = li.select_one(\"span.result__stock\")\n            if stock_span is None:\n                continue\n            stock_text = stock_span.get_text(strip=True).lower()\n            in_stock = stock_text == \"available\"\n\n            products.append(\n                {\n                    \"sku\": sku,\n                    \"name\": name,\n                    \"url\": url,\n                    \"price\": price,\n                    \"in_stock\": in_stock,\n                }\n            )\n\n    return products\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3715,
+      "output_tokens": 922,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "1c7f474f1476e9deb43ce2657541d276279e2c0f60b0a2b51ced654fa06ae80c",
+      "text": "```python\nimport re\nfrom urllib.parse import urljoin\nfrom bs4 import BeautifulSoup\n\nBASE = \"https://shop.example\"\n\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"\n    Parse product listings from a shop catalog page.\n\n    Parameters\n    ----------\n    raw : str\n        Raw HTML document(s) fetched from the shop. The document may contain\n        multiple catalog pages concatenated together.\n\n    Returns\n    -------\n    list[dict]\n        A list of product dictionaries. Each dictionary has the keys\n        'sku', 'name', 'url', 'price', and 'in_stock' as described in the\n        schema. If no products are found an empty list is returned.\n    \"\"\"\n    if not raw:\n        return []\n\n    # Extract each <html>...</html> block. The original document may\n    # contain multiple pages concatenated together, each starting with\n    # an <html> tag.\n    html_blocks = re.findall(r'(?s)(<html.*?>.*?</html>)', raw)\n    if not html_blocks:\n        return []\n\n    products: list[dict] = []\n\n    for block in html_blocks:\n        soup = BeautifulSoup(block, \"html.parser\")\n        for li in soup.select(\"li.result\"):\n            # Title link\n            a = li.select_one(\"a.result__title\")\n            if a is None:\n                continue\n            name = a.get_text(strip=True)\n            href = a.get(\"href\", \"\")\n            url = urljoin(BASE, href)\n\n            # SKU\n            sku_span = li.select_one(\"span.result__sku\")\n            if sku_span is None:\n                continue\n            sku = sku_span.get_text(strip=True)\n\n            # Price\n            price_span = li.select_one(\"span.result__price\")\n            if price_span is None:\n                continue\n            price_text = price_span.get_text(strip=True)\n            # Expected format: \"USD 773.43\"\n            try:\n                _, price_value = price_text.split(None, 1)\n                price = float(price_value.replace(\",\", \"\"))\n            except Exception:\n                continue\n\n            # Stock status\n            stock_span = li.select_one(\"span.result__stock\")\n            if stock_span is None:\n                continue\n            stock_text = stock_span.get_text(strip=True).lower()\n            in_stock = stock_text == \"available\"\n\n            products.append(\n                {\n                    \"sku\": sku,\n                    \"name\": name,\n                    \"url\": url,\n                    \"price\": price,\n                    \"in_stock\": in_stock,\n                }\n            )\n\n    return products\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 4293,
+      "output_tokens": 1209,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "68e98f9670a3dc2974b07b4c66f32dde46d962ecc89c214c6f818b3585b53fa7",
+      "text": "```python\nimport re\nfrom urllib.parse import urljoin\nfrom bs4 import BeautifulSoup\n\nBASE = \"https://shop.example\"\n\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"\n    Parse product listings from a shop catalog page.\n\n    Parameters\n    ----------\n    raw : str\n        Raw HTML document(s) fetched from the shop. The document may\n        contain multiple catalog pages concatenated together.\n\n    Returns\n    -------\n    list[dict]\n        A list of product dictionaries. Each dictionary has the keys\n        'sku', 'name', 'url', 'price', and 'in_stock' as described in\n        the schema. If no products are found an empty list is returned.\n    \"\"\"\n    if not raw:\n        return []\n\n    # Extract each <html>...</html> block. The original document may\n    # contain multiple pages concatenated together, each starting with\n    # an <html> tag.\n    html_blocks = re.findall(r'(?s)(<html.*?>.*?</html>)', raw)\n    if not html_blocks:\n        return []\n\n    products: list[dict] = []\n\n    for block in html_blocks:\n        soup = BeautifulSoup(block, \"html.parser\")\n        for li in soup.select(\"li.result\"):\n            # Title link\n            a = li.select_one(\"a.result__title\")\n            if a is None:\n                continue\n            name = a.get_text(strip=True)\n            href = a.get(\"href\", \"\")\n            url = urljoin(BASE, href)\n\n            # SKU\n            sku_span = li.select_one(\"span.result__sku\")\n            if sku_span is None:\n                continue\n            sku = sku_span.get_text(strip=True)\n\n            # Price\n            price_span = li.select_one(\"span.result__price\")\n            if price_span is None:\n                continue\n            price_text = price_span.get_text(strip=True)\n            # Expected format: \"USD 773.43\"\n            try:\n                parts = price_text.split(None, 1)\n                price_value = parts[1]\n                price = float(price_value.replace(\",\", \"\"))\n            except Exception:\n                continue\n\n            # Stock status\n            stock_span = li.select_one(\"span.result__stock\")\n            if stock_span is None:\n                continue\n            stock_text = stock_span.get_text(strip=True).lower()\n            in_stock = stock_text == \"available\"\n\n            products.append(\n                {\n                    \"sku\": sku,\n                    \"name\": name,\n                    \"url\": url,\n                    \"price\": price,\n                    \"in_stock\": in_stock,\n                }\n            )\n\n    return products\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 4312,
+      "output_tokens": 1249,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "5d3d45e185004d68d2b37981b48c1fb42312f8dfe2ca67f3440414eed71b0e8c",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 1655,
+      "output_tokens": 1540,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "b8d70a932c33217919337a8f14db8d72746be44e7f3db68ae666c26bc4f4ce61",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nimport urllib.parse\n\nBASE = \"https://shop.example\"\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"\n    Parse the HTML of a shop catalog page and return a list of product records.\n\n    Each record contains the keys: sku, name, url, price, in_stock.\n    \"\"\"\n    if not raw:\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    table = soup.find(\"table\")\n    if not table:\n        return []\n\n    records = []\n\n    for tr in table.find_all(\"tr\"):\n        # Skip the header row that contains <th> elements\n        if tr.find(\"th\"):\n            continue\n\n        tds = tr.find_all(\"td\")\n        if len(tds) < 4:\n            continue\n\n        # Availability (first column)\n        avail_text = tds[0].get_text(strip=True).lower()\n        in_stock = avail_text == \"yes\"\n\n        # Price (second column)\n        price_text = tds[1].get_text(strip=True).replace(\"$\", \"\").replace(\",\", \"\")\n        try:\n            price = float(price_text)\n        except ValueError:\n            continue\n\n        # Product name and link (third column)\n        name_anchor = tds[2].find(\"a\")\n        if not name_anchor:\n            continue\n        name = name_anchor.get_text(strip=True)\n        href = name_anchor.get(\"href\", \"\")\n        url = urllib.parse.urljoin(BASE, href)\n\n        # SKU (fourth column)\n        sku = tds[3].get_text(strip=True)\n\n        record = {\n            \"sku\": sku,\n            \"name\": name,\n            \"url\": url,\n            \"price\": price,\n            \"in_stock\": in_stock,\n        }\n        records.append(record)\n\n    return records\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2980,
+      "output_tokens": 1499,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "a2b0d380d69a6824f1e34f98762c1bb5cf09fa3936af45b38907b9d184b2601a",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3686,
+      "output_tokens": 1619,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "6a40308ae1af0a7daff79b08917162c1bda80aa7de532a4e58c1f2e0d3d611df",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\n\n\nBASE = \"https://shop.example\"\n\n\ndef parse(raw: str):\n    \"\"\"Parse a shop catalog page and return a list of product records.\"\"\"\n    if not raw:\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    products = []\n\n    # Find all product items using schema.org microdata\n    for prod in soup.find_all(\"div\", itemscope=True, itemtype=\"https://schema.org/Product\"):\n        sku_tag = prod.find(\"meta\", itemprop=\"sku\")\n        name_tag = prod.find(\"a\", itemprop=\"url\")\n        offers_tag = prod.find(\"div\", itemprop=\"offers\")\n\n        if not (sku_tag and name_tag and offers_tag):\n            continue  # skip incomplete entries\n\n        sku = sku_tag.get(\"content\", \"\").strip()\n        name = name_tag.get_text(strip=True)\n\n        url = name_tag.get(\"href\", \"\")\n        url = urljoin(BASE, url) if url.startswith(\"/\") else url\n\n        # Price: use meta content if available, else parse the text\n        price_meta = offers_tag.find(\"meta\", itemprop=\"price\")\n        if price_meta and price_meta.get(\"content\"):\n            price_text = price_meta[\"content\"]\n        else:\n            price_span = offers_tag.find(\"span\")\n            price_text = price_span.get_text(strip=True) if price_span else \"\"\n\n        # Remove commas and possible currency words\n        price_text = price_text.replace(\",\", \"\").split()[0]\n        try:\n            price = float(price_text)\n        except ValueError:\n            price = 0.0\n\n        # Availability\n        avail_link = offers_tag.find(\"link\", itemprop=\"availability\")\n        in_stock = False\n        if avail_link:\n            href = avail_link.get(\"href\", \"\").lower()\n            in_stock = href.endswith(\"instock\")\n\n        products.append(\n            {\n                \"sku\": sku,\n                \"name\": name,\n                \"url\": url,\n                \"price\": price,\n                \"in_stock\": in_stock,\n            }\n        )\n\n    return products\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 5011,
+      "output_tokens": 1141,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "0c26ce094e9c471d3216b9cf41692d3d790f94316f691d9c72609518331a12df",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1336.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2180,
+      "output_tokens": 1735,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "07640ca67626da0b4d9034cf4cf588be7bb36aae208d2cb605a0d9e8ea06e3f6",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\n\n\nBASE = \"https://shop.example\"\n\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"Parse a shop catalog page into a list of product records.\"\"\"\n    if not raw or not raw.strip():\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    rows = soup.select(\"table.catalog tr.product\")\n    if not rows:\n        return []\n\n    records = []\n    for row in rows:\n        sku_cell = row.select_one(\"td.sku\")\n        name_cell = row.select_one(\"td.name a\")\n        price_cell = row.select_one(\"td.price\")\n        stock_cell = row.select_one(\"td.stock\")\n\n        if not (sku_cell and name_cell and price_cell and stock_cell):\n            continue\n\n        # SKU\n        sku = sku_cell.get_text(strip=True)\n\n        # Name\n        name = name_cell.get_text(strip=True)\n\n        # URL\n        href = name_cell.get(\"href\", \"\")\n        url = urljoin(BASE, href)\n\n        # Price\n        price_text = price_cell.get_text(strip=True)\n        # Remove trailing $ and any whitespace\n        price_text = price_text.replace(\"$\", \"\").strip()\n        # Convert European format (thousands separator '.', decimal separator ',')\n        normalized = price_text.replace(\".\", \"\").replace(\",\", \".\")\n        try:\n            price = float(normalized)\n        except ValueError:\n            # If price conversion fails skip this record\n            continue\n\n        # In stock: icon-check indicates available, icon-cross indicates not available\n        icon = stock_cell.find(\"i\")\n        in_stock = False\n        if icon and \"icon-check\" in icon.get(\"class\", []):\n            in_stock = True\n        elif icon and \"icon-cross\" in icon.get(\"class\", []):\n            in_stock = False\n\n        record = {\n            \"sku\": sku,\n            \"name\": name,\n            \"url\": url,\n            \"price\": price,\n            \"in_stock\": in_stock,\n        }\n        records.append(record)\n\n    return records\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 3505,
+      "output_tokens": 891,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "extract",
+      "fingerprint": "045017fb86b468e744b1369b8e01b62e20acb1a7f32c6725dcbfd9296d787436",
+      "text": "{\"records\":[{\"sku\":\"SKU-18271\",\"name\":\"Velvet Caddy\",\"url\":\"https://shop.example/p/sku-18271\",\"price\":773.43,\"in_stock\":true},{\"sku\":\"SKU-22302\",\"name\":\"Royal Whisk\",\"url\":\"https://shop.example/p/sku-22302\",\"price\":1346.38,\"in_stock\":true},{\"sku\":\"SKU-44908\",\"name\":\"Smoky Cup\",\"url\":\"https://shop.example/p/sku-44908\",\"price\":44.41,\"in_stock\":true},{\"sku\":\"SKU-13335\",\"name\":\"Smoky Kettle\",\"url\":\"https://shop.example/p/sku-13335\",\"price\":73.26,\"in_stock\":true},{\"sku\":\"SKU-79157\",\"name\":\"Royal Kettle\",\"url\":\"https://shop.example/p/sku-79157\",\"price\":690.56,\"in_stock\":true},{\"sku\":\"SKU-98715\",\"name\":\"Misty Whisk\",\"url\":\"https://shop.example/p/sku-98715\",\"price\":721.83,\"in_stock\":true},{\"sku\":\"SKU-94186\",\"name\":\"Royal Scoop\",\"url\":\"https://shop.example/p/sku-94186\",\"price\":966.27,\"in_stock\":false},{\"sku\":\"SKU-65326\",\"name\":\"Misty Scoop\",\"url\":\"https://shop.example/p/sku-65326\",\"price\":32.43,\"in_stock\":true},{\"sku\":\"SKU-76228\",\"name\":\"Amber Cup\",\"url\":\"https://shop.example/p/sku-76228\",\"price\":1288.73,\"in_stock\":false},{\"sku\":\"SKU-97129\",\"name\":\"Royal Tray\",\"url\":\"https://shop.example/p/sku-97129\",\"price\":850.27,\"in_stock\":false},{\"sku\":\"SKU-31456\",\"name\":\"Silver Teapot\",\"url\":\"https://shop.example/p/sku-31456\",\"price\":626.29,\"in_stock\":true},{\"sku\":\"SKU-50439\",\"name\":\"Crisp Kettle\",\"url\":\"https://shop.example/p/sku-50439\",\"price\":1475.79,\"in_stock\":true},{\"sku\":\"SKU-39745\",\"name\":\"Velvet Scoop\",\"url\":\"https://shop.example/p/sku-39745\",\"price\":59.0,\"in_stock\":true},{\"sku\":\"SKU-56304\",\"name\":\"Misty Caddy\",\"url\":\"https://shop.example/p/sku-56304\",\"price\":29.71,\"in_stock\":true},{\"sku\":\"SKU-77984\",\"name\":\"Silver Mug\",\"url\":\"https://shop.example/p/sku-77984\",\"price\":47.53,\"in_stock\":true},{\"sku\":\"SKU-76154\",\"name\":\"Silver Whisk\",\"url\":\"https://shop.example/p/sku-76154\",\"price\":1231.23,\"in_stock\":true},{\"sku\":\"SKU-91722\",\"name\":\"Silver Scoop\",\"url\":\"https://shop.example/p/sku-91722\",\"price\":48.04,\"in_stock\":true},{\"sku\":\"SKU-22006\",\"name\":\"Amber Mug\",\"url\":\"https://shop.example/p/sku-22006\",\"price\":1207.82,\"in_stock\":false},{\"sku\":\"SKU-12187\",\"name\":\"Bright Teapot\",\"url\":\"https://shop.example/p/sku-12187\",\"price\":1145.97,\"in_stock\":false},{\"sku\":\"SKU-34197\",\"name\":\"Bright Caddy\",\"url\":\"https://shop.example/p/sku-34197\",\"price\":23.29,\"in_stock\":true},{\"sku\":\"SKU-94961\",\"name\":\"Velvet Tin\",\"url\":\"https://shop.example/p/sku-94961\",\"price\":714.77,\"in_stock\":true},{\"sku\":\"SKU-50895\",\"name\":\"Bright Kettle\",\"url\":\"https://shop.example/p/sku-50895\",\"price\":25.65,\"in_stock\":true},{\"sku\":\"SKU-37405\",\"name\":\"Golden Scoop\",\"url\":\"https://shop.example/p/sku-37405\",\"price\":58.07,\"in_stock\":false},{\"sku\":\"SKU-14630\",\"name\":\"Royal Mug\",\"url\":\"https://shop.example/p/sku-14630\",\"price\":290.73,\"in_stock\":true}]}",
+      "model": "gpt-oss:20b",
+      "input_tokens": 2982,
+      "output_tokens": 1829,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": "a642169eb757432037abf6bbaf04f347544331de928d67d82620830e25fa68cb",
+      "text": "```python\nfrom bs4 import BeautifulSoup\nfrom urllib.parse import urljoin\n\nBASE = \"https://shop.example\"\n\ndef parse(raw: str) -> list[dict]:\n    \"\"\"Parse a shop catalog page into product records.\"\"\"\n    if not raw:\n        return []\n\n    soup = BeautifulSoup(raw, \"html.parser\")\n    tiles = soup.select(\"div.tile[data-sku]\")\n\n    records = []\n\n    for tile in tiles:\n        # Skip sponsored tiles that have a data-ad attribute\n        if tile.get(\"data-ad\") is not None:\n            continue\n\n        sku = tile[\"data-sku\"].strip()\n\n        # Find the <a> that contains the product link and name\n        a = tile.find(\"a\")\n        if a is None:\n            continue  # malformed tile\n        href = a.get(\"href\")\n        if href is None:\n            continue\n        url = urljoin(BASE, href)\n\n        name_tag = tile.select_one(\".t-name\")\n        if name_tag is None:\n            continue\n        name = name_tag.get_text(strip=True)\n\n        price_tag = tile.select_one(\".t-price b\")\n        if price_tag is None:\n            continue\n        price_text = price_tag.get_text(strip=True)\n        price = float(price_text.replace(\"$\", \"\").replace(\",\", \"\"))\n\n        stock_tag = tile.select_one(\".t-stock\")\n        # If stock_tag has non-empty text, product is out of stock\n        stock_text = stock_tag.get_text(strip=True) if stock_tag else \"\"\n        in_stock = not bool(stock_text)\n\n        record = {\n            \"sku\": sku,\n            \"name\": name,\n            \"url\": url,\n            \"price\": price,\n            \"in_stock\": in_stock,\n        }\n        records.append(record)\n\n    return records\n```",
+      "model": "gpt-oss:20b",
+      "input_tokens": 4307,
+      "output_tokens": 1027,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": null,
+      "meta": {
+        "finish_reason": "stop",
+        "structured": "json_schema"
+      }
+    }
+  ]
+}

@@ -48,3 +48,20 @@ def test_null_repair_heals_nothing(bench, name: str) -> None:  # type: ignore[no
 def test_heldout_catalog_differs(bench) -> None:  # type: ignore[no-untyped-def]
     train, heldout = bench.truth(bench.TRAIN_SEED), bench.truth(bench.HELDOUT_SEED)
     assert {r["sku"] for r in train}.isdisjoint({r["sku"] for r in heldout})
+
+
+@pytest.mark.parametrize(
+    "recording",
+    [
+        "openai-compat-gpt-oss-20b__gpt-oss-20b-20261126T104903Z.json",
+        "openai-compat-gpt-oss-20b__qwen3-coder-next-latest-20261126T105437Z.json",
+    ],
+)
+def test_live_recordings_replay_offline(bench, recording: str) -> None:  # type: ignore[no-untyped-def]
+    """The committed local-model runs replay without a server and give the
+    same result: the recorded replies go through the real gates and sandbox."""
+    from parsemend import ReplayLLM
+
+    replay = ReplayLLM(BENCH / "recordings" / recording)
+    rows = [bench.run_scenario(s, replay, 3) for s in bench.SCENARIOS]
+    assert sum(r.healed for r in rows) == 10

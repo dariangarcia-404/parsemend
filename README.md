@@ -167,6 +167,11 @@ provider is a few lines.
   server-side refusal fallback enabled. Both stream, and the stable part of the
   prompt is marked for prompt caching. Models, effort and prices are
   constructor arguments.
+* `OpenAICompatLLM(base_url, extract_model=..., repair_model=...)` talks to any
+  OpenAI-compatible server through the `openai` SDK, including local ones such
+  as Ollama (`pip install 'parsemend[openai]'`). Extraction asks for JSON-schema
+  output, steps down to JSON mode or no constraint if the server refuses, and
+  validates the reply with Pydantic either way, failing closed.
 * `FakeLLM(extract=records, repairs=[code, ...])` returns scripted answers, for
   tests.
 * `RecordingLLM(inner, path)` saves every response; `ReplayLLM(path)` plays a
@@ -198,15 +203,40 @@ noise, so slimming keeps 74-99% of them.
   the hand parser. `python examples/shop/demo.py` runs the whole heal offline
   with scripted responses (written by hand, labeled as such); `--live` uses
   Claude.
-* [`benchmarks`](benchmarks) has ten synthetic layout drifts (renamed classes,
-  table to cards, attribute moves, JSON in a script tag, a JSON API, pagination,
-  reordered columns, microdata, price formats, look-alike ads) and a harness that
-  reports heal success rate, attempts and cost per heal for any backend, and
-  checks each accepted parser on a held-out catalog. **No live-model numbers
-  are published here**: this repository was built without an API key. The
-  committed results come from two fake backends that test the harness itself
-  (a correct oracle heals 10/10; a do-nothing repair heals 0/10). Run
-  `python benchmarks/run.py --backend anthropic` to measure a model.
+* [`benchmarks`](benchmarks) has ten synthetic layout drifts: renamed
+  classes, table to cards, attribute moves, JSON in a script tag, a JSON API,
+  pagination, reordered columns, microdata, price formats, and look-alike ads.
+  Its harness reports heal success, attempts, extraction agreement and cost per
+  heal for any backend. It also checks each accepted parser on a held-out
+  catalog it never saw.
+
+### Benchmark results
+
+**Local open-weight models, not Claude.** These ran through Ollama on an
+Apple M5 Max laptop. No Anthropic key was available, so Claude has not been
+benchmarked here. On the final code:
+
+| extraction / repair model | healed | attempts per heal | extraction agreement | held-out correctness | median wall time per heal |
+|---|---|---|---|---|---|
+| `gpt-oss:20b` / `gpt-oss:20b` | 10/10 | 1.0 | 100% | 100% | 31 s |
+| `gpt-oss:20b` / `qwen3-coder-next` (80B, Q4) | 10/10 | 1.1 | 100% | 100% | 31 s |
+
+* **Earlier runs:** the first gpt-oss runs scored 10/10 (one of those heals
+  wrong), 9/10 and 9/10.
+* **What they exposed:** each found a real problem, which was then fixed:
+  * slimming dropped `<link itemprop>` data;
+  * a prompt artifact was mistaken for input;
+  * a wrong URL from the extraction step was faithfully copied by the
+    repair model.
+* **Same code, repeated:** all five runs since gave 10/10.
+
+Two of those failures got past every gate, because the agreement gate checks
+consistency with the extraction model, not truth. Every run, the failure modes
+and offline replays of all nine recorded runs are in
+[`benchmarks/README.md`](benchmarks/README.md).
+
+The fake backends test the harness itself, not a model. A correct oracle
+heals 10/10, and a do-nothing repair heals 0/10.
 
 ## Limits
 
@@ -215,7 +245,9 @@ noise, so slimming keeps 74-99% of them.
   run on an Apple M5 Max laptop (macOS, Python 3.12). Stored parsers pay this
   on every call; hand parsers run in-process.
 * Step 2 can only be as good as step 1: the agreement gate trusts the
-  extraction model's reading of the page. Validators are your check on both.
+  extraction model's reading of the page. In the benchmark, a systematic
+  extraction mistake was copied by the repair model and passed every gate.
+  Validators are your check on both.
 * A page that stays broken triggers a heal on every call. There is no
   cooldown between runs.
 * Generated parsers can use only the allowed modules (`bs4`, `re`, `json`,
