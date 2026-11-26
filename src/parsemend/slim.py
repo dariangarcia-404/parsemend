@@ -59,6 +59,25 @@ DEFAULT_KEEP_ATTRS: frozenset[str] = frozenset(
     }
 )
 
+#: A leaner set for *extraction* prompts: drops ``class``, ``id`` and other
+#: structural hooks a reader does not need, keeping attributes that carry
+#: values. Roughly halves real pages with long utility-class names, but loses
+#: meaning that lives only in class names (``product--soldout``).
+LEAN_KEEP_ATTRS: frozenset[str] = frozenset(
+    {
+        "href",
+        "src",
+        "alt",
+        "title",
+        "value",
+        "content",
+        "datetime",
+        "itemprop",
+        "selected",
+        "checked",
+    }
+)
+
 DROP_TAGS = ("style", "svg", "noscript", "iframe", "canvas", "template", "link", "object", "embed")
 JSON_SCRIPT_TYPES = ("application/json", "application/ld+json")
 DEFAULT_CHARS_PER_TOKEN = 4.0
@@ -89,12 +108,15 @@ def slim(
     raw: str,
     max_tokens: int | None = None,
     chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
+    keep_attrs: Iterable[str] = DEFAULT_KEEP_ATTRS,
 ) -> str:
     """Slim any input: JSON, HTML, or plain text, detected automatically."""
     if looks_like_json(raw):
         return slim_json(raw, max_tokens=max_tokens, chars_per_token=chars_per_token)
     if looks_like_html(raw):
-        return slim_html(raw, max_tokens=max_tokens, chars_per_token=chars_per_token)
+        return slim_html(
+            raw, max_tokens=max_tokens, keep_attrs=keep_attrs, chars_per_token=chars_per_token
+        )
     text = re.sub(r"[ \t]+", " ", raw)
     text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
     return _truncate(text, max_tokens, chars_per_token)

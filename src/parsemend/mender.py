@@ -39,7 +39,7 @@ from .prompts import (
 )
 from .results import Attempt, HealReport, MendResult, ParserTrial
 from .sandbox import Sandbox, SandboxLimits, SandboxResult
-from .slim import chunk_text, slim
+from .slim import DEFAULT_KEEP_ATTRS, chunk_text, slim
 from .store import FileStore, ParserStore, StoredParser
 from .validators import ValidationReport, Validator, run_validators
 
@@ -117,6 +117,9 @@ class Mender(Generic[T]):
         prefer_stored: try stored (healed) parsers before the hand parser.
         max_versions_to_try: how many stored versions to try, newest first.
         extract_chunk_tokens / repair_sample_tokens: approximate token budgets.
+        extract_keep_attrs: HTML attributes kept in extraction prompts. Pass
+            :data:`parsemend.slim.LEAN_KEEP_ATTRS` to drop class names and cut
+            tokens when the data does not depend on them.
         raise_on_failure: raise :class:`HealError` when no fresh data could be
             produced (the error carries the last good records). If False,
             return a result with ``status="stale"`` instead.
@@ -145,6 +148,7 @@ class Mender(Generic[T]):
         max_versions_to_try: int = 3,
         extract_chunk_tokens: int = 30_000,
         repair_sample_tokens: int = 20_000,
+        extract_keep_attrs: Iterable[str] = DEFAULT_KEEP_ATTRS,
         raise_on_failure: bool = True,
         max_concurrency: int = 4,
     ) -> None:
@@ -176,6 +180,7 @@ class Mender(Generic[T]):
         self.max_versions_to_try = max_versions_to_try
         self.extract_chunk_tokens = extract_chunk_tokens
         self.repair_sample_tokens = repair_sample_tokens
+        self.extract_keep_attrs = frozenset(extract_keep_attrs)
         self.raise_on_failure = raise_on_failure
         self.max_concurrency = max_concurrency
 
@@ -445,7 +450,9 @@ class Mender(Generic[T]):
     ) -> Generator[_Effect, Any, tuple[list[T] | None, ValidationReport | None]]:
         requests: list[LLMRequest] = []
         for raw in inputs:
-            chunks = chunk_text(slim(raw), self.extract_chunk_tokens)
+            chunks = chunk_text(
+                slim(raw, keep_attrs=self.extract_keep_attrs), self.extract_chunk_tokens
+            )
             requests.extend(
                 extract_request(self.schema, chunk, self.description, (i + 1, len(chunks)))
                 for i, chunk in enumerate(chunks)

@@ -386,3 +386,13 @@ def test_explain_mentions_every_step(store: MemoryStore) -> None:
     assert "repair attempt 2: accepted" in text
     assert "stored as v0001" in text
     assert "est. cost: n/a" in text
+
+
+def test_lean_extraction_attrs(store: MemoryStore) -> None:
+    from parsemend import LEAN_KEEP_ATTRS
+
+    llm = oracle()
+    make(store, llm, extract_keep_attrs=LEAN_KEEP_ATTRS).run(page_v2())
+    extract, repair = llm.calls
+    assert 'class="card"' not in extract.prompt
+    assert 'class="card"' in repair.context  # the repair model still sees the hooks

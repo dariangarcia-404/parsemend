@@ -156,3 +156,13 @@ def test_slim_json_output_is_valid_json(value: object) -> None:
     out = slim_json(json.dumps(value), max_tokens=400)
     if "truncated" not in out:
         json.loads(out)
+
+
+def test_lean_attrs_drop_class_names_but_keep_values() -> None:
+    from parsemend import LEAN_KEEP_ATTRS
+
+    out = slim_html(PAGE, keep_attrs=LEAN_KEEP_ATTRS)
+    assert 'class="card"' not in out
+    assert 'href="/p/a1"' in out
+    assert 'data-sku="A1"' in out  # data-* is always kept
+    assert len(out) < len(slim_html(PAGE))

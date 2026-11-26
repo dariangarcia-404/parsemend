@@ -13,6 +13,8 @@ provenance and tried first next time.
     products = mender.parse(html)
 """
 
+import logging
+
 from ._version import __version__
 from .compare import Agreement, agreement
 from .errors import HealError, LLMError, ParsemendError, SandboxUnavailable, StoreError
@@ -23,7 +25,7 @@ from .mender import MendableParser, Mender, mendable
 from .policy import DEFAULT_ALLOWED_IMPORTS, check_source
 from .results import Attempt, HealReport, MendResult, ParserTrial
 from .sandbox import Sandbox, SandboxLimits, SandboxResult, sandbox_capabilities
-from .slim import chunk_text, slim, slim_html, slim_json
+from .slim import LEAN_KEEP_ATTRS, chunk_text, slim, slim_html, slim_json
 from .store import FileStore, MemoryStore, ParserStore, StoredParser
 from .validators import (
     ValidationReport,
@@ -38,6 +40,7 @@ from .validators import (
 
 __all__ = [
     "DEFAULT_ALLOWED_IMPORTS",
+    "LEAN_KEEP_ATTRS",
     "LLM",
     "Agreement",
     "AnthropicLLM",
@@ -84,3 +87,6 @@ __all__ = [
     "slim_json",
     "unique",
 ]
+
+# Libraries should not configure logging; callers opt in with logging.basicConfig().
+logging.getLogger("parsemend").addHandler(logging.NullHandler())
