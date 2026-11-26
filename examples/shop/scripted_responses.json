@@ -1,0 +1,24 @@
+{
+  "format": "parsemend-recording/1",
+  "note": "SCRIPTED, NOT RECORDED: these responses were written by hand for the offline demo. They imitate the shape of real model replies; they are not output from Claude or any other model. The first repair candidate is deliberately wrong (it drops the cents) to show the agreement gate and the feedback loop. Run demo.py --live to get real responses.",
+  "entries": [
+    {
+      "purpose": "extract",
+      "fingerprint": null,
+      "model": "scripted",
+      "text": "{\"records\": [{\"sku\": \"KL-001\", \"name\": \"Darjeeling First Flush\", \"url\": \"https://kettleandleaf.example/products/kl-001\", \"price\": 18.5, \"in_stock\": true}, {\"sku\": \"KL-002\", \"name\": \"Assam Breakfast\", \"url\": \"https://kettleandleaf.example/products/kl-002\", \"price\": 9.75, \"in_stock\": true}, {\"sku\": \"KL-003\", \"name\": \"Sencha Asahi\", \"url\": \"https://kettleandleaf.example/products/kl-003\", \"price\": 14.0, \"in_stock\": false}, {\"sku\": \"KL-004\", \"name\": \"Silver Needle\", \"url\": \"https://kettleandleaf.example/products/kl-004\", \"price\": 32.0, \"in_stock\": true}, {\"sku\": \"KL-005\", \"name\": \"Lapsang Souchong\", \"url\": \"https://kettleandleaf.example/products/kl-005\", \"price\": 11.25, \"in_stock\": true}, {\"sku\": \"KL-006\", \"name\": \"Tieguanyin Oolong\", \"url\": \"https://kettleandleaf.example/products/kl-006\", \"price\": 21.4, \"in_stock\": true}, {\"sku\": \"KL-007\", \"name\": \"Rooibos Vanilla\", \"url\": \"https://kettleandleaf.example/products/kl-007\", \"price\": 8.9, \"in_stock\": false}, {\"sku\": \"KL-008\", \"name\": \"Earl Grey Supreme\", \"url\": \"https://kettleandleaf.example/products/kl-008\", \"price\": 12.6, \"in_stock\": true}, {\"sku\": \"KL-009\", \"name\": \"Genmaicha\", \"url\": \"https://kettleandleaf.example/products/kl-009\", \"price\": 10.1, \"in_stock\": true}, {\"sku\": \"KL-010\", \"name\": \"Pu-erh 2015 Cake\", \"url\": \"https://kettleandleaf.example/products/kl-010\", \"price\": 45.0, \"in_stock\": true}, {\"sku\": \"KL-011\", \"name\": \"Jasmine Pearls\", \"url\": \"https://kettleandleaf.example/products/kl-011\", \"price\": 19.95, \"in_stock\": false}, {\"sku\": \"KL-012\", \"name\": \"Masala Chai Blend\", \"url\": \"https://kettleandleaf.example/products/kl-012\", \"price\": 7.8, \"in_stock\": true}]}"
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": null,
+      "model": "scripted",
+      "text": "Here is the updated parser.\n\n```python\nfrom urllib.parse import urljoin\n\nfrom bs4 import BeautifulSoup\n\nBASE = \"https://kettleandleaf.example\"\n\n\ndef parse(raw):\n    soup = BeautifulSoup(raw, \"html.parser\")\n    products = []\n    for tile in soup.select(\"article.tile[data-product-id]\"):\n        link = tile.select_one(\"a.tile__link\")\n        products.append(\n            {\n                \"sku\": tile[\"data-product-id\"],\n                \"name\": tile.select_one(\".tile__name\").get_text(strip=True),\n                \"url\": urljoin(BASE, link[\"href\"]) if link else None,\n                \"price\": float(tile.select_one(\".tile__amount\").get_text(strip=True)),\n                \"in_stock\": \"tile--soldout\" not in tile.get(\"class\", []),\n            }\n        )\n    return products\n```\n"
+    },
+    {
+      "purpose": "repair",
+      "fingerprint": null,
+      "model": "scripted",
+      "text": "The price is split into whole dollars and a separate cents element. Fixed:\n\n```python\nfrom urllib.parse import urljoin\n\nfrom bs4 import BeautifulSoup\n\nBASE = \"https://kettleandleaf.example\"\n\n\ndef price(tile):\n    # The redesign splits the price: <span class=\"tile__amount\">18</span><sup class=\"tile__cents\">.50</sup>\n    amount = tile.select_one(\".tile__amount\").get_text(strip=True)\n    cents = tile.select_one(\".tile__cents\")\n    return float(amount + (cents.get_text(strip=True) if cents else \"\"))\n\n\ndef parse(raw):\n    soup = BeautifulSoup(raw, \"html.parser\")\n    products = []\n    for tile in soup.select(\"article.tile[data-product-id]\"):\n        link = tile.select_one(\"a.tile__link\")\n        products.append(\n            {\n                \"sku\": tile[\"data-product-id\"],\n                \"name\": tile.select_one(\".tile__name\").get_text(strip=True),\n                \"url\": urljoin(BASE, link[\"href\"]) if link else None,\n                \"price\": price(tile),\n                \"in_stock\": \"tile--soldout\" not in tile.get(\"class\", []),\n            }\n        )\n    return products\n```\n"
+    }
+  ]
+}
