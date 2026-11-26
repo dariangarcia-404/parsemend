@@ -197,9 +197,6 @@ def check_source(
         elif isinstance(node, ast.arg):
             if node.arg.startswith("__"):
                 add(node, f"argument names starting with '__' are not allowed ({node.arg!r})")
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if "__" in node.value and _looks_like_dunder(node.value):
-                add(node, "string constants naming dunder attributes are not allowed")
         elif isinstance(node, ast.MatchClass):
             # `case object(__class__=x)` performs attribute lookups by name.
             for name in node.kwd_attrs:
@@ -222,9 +219,3 @@ def check_source(
 
     problems.sort(key=lambda p: p.line)
     return problems
-
-
-def _looks_like_dunder(text: str) -> bool:
-    import re
-
-    return re.search(r"__[A-Za-z]\w*__", text) is not None

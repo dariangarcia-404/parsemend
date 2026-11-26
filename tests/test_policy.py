@@ -85,7 +85,6 @@ def parse(raw: str) -> list[dict[str, Any]]:
         ("def parse(raw):\n    return f'{raw.__class__}'", "underscore"),
         ("def parse(raw):\n    g = (i for i in [])\n    return g.gi_frame", ".gi_frame"),
         ("def parse(raw):\n    return raw.f_back", ".f_back"),
-        ("def parse(raw):\n    x = '__subclasses__'\n    return []", "dunder"),
         ("def parse(raw):\n    _x = 1\n    return []", "underscore"),
         ("class __X__:\n    pass\n" + OK_PREFIX, "dunder"),
         ("def parse(__raw):\n    return []", "'__raw'"),
@@ -158,3 +157,14 @@ def test_runner_allow_list_matches_policy(name: str, allowed: list[str]) -> None
 def test_default_allow_list_is_conservative() -> None:
     for dangerous in ("os", "sys", "subprocess", "socket", "importlib", "ctypes", "builtins", "io"):
         assert not module_allowed(dangerous, DEFAULT_ALLOWED_IMPORTS)
+
+
+def test_dunder_strings_are_data_not_code() -> None:
+    """Regression: JSON islands are keyed by strings like "__NEXT_DATA__".
+
+    Found by the json_in_script benchmark scenario. Strings are harmless on
+    their own: everything that could turn one into an attribute lookup
+    (getattr, str.format, format_map, vars) is banned separately.
+    """
+    code = 'def parse(raw):\n    marker = "__NEXT_DATA__"\n    return []\n'
+    assert check_source(code) == []
