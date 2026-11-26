@@ -48,7 +48,7 @@ fetches anything; that part stays yours.
 ## Quick start
 
 ```bash
-pip install 'parsemend[anthropic]'      # Python 3.10+, macOS or Linux
+pip install 'parsemend[anthropic] @ git+https://github.com/dariangarcia-404/parsemend'  # Python 3.10+, macOS or Linux
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
