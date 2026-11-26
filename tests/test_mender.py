@@ -396,3 +396,16 @@ def test_lean_extraction_attrs(store: MemoryStore) -> None:
     extract, repair = llm.calls
     assert 'class="card"' not in extract.prompt
     assert 'class="card"' in repair.context  # the repair model still sees the hooks
+
+
+def test_zero_record_feedback_shows_what_raw_looks_like(store: MemoryStore) -> None:
+    """Regression from a live run: the model assumed `raw` still had the
+    <document> tags the prompt wraps it in, and returned no records."""
+    wrong = GOOD_V2.replace('soup.select("article.card")', 'soup.select("document article.card")')
+    llm = oracle(repairs=[wrong, GOOD_V2])
+    make(store, llm).run(page_v2())
+    retry = [c for c in llm.calls if c.purpose == "repair"][1]
+    assert (
+        "parse() receives the document exactly as fetched; it begins with '<html>" in retry.prompt
+    )
+    assert "not part of `raw`" in retry.system

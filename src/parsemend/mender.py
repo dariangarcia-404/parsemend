@@ -423,13 +423,20 @@ class Mender(Generic[T]):
                     validation=evaluation.report,
                     duration=time.monotonic() - started,
                 )
+            problem = evaluation.feedback()
+            if evaluation.agreement is not None and evaluation.agreement.produced == 0:
+                # The most common cause is a wrong idea of what `raw` looks like.
+                problem += (
+                    f". Note: parse() receives the document exactly as fetched; "
+                    f"it begins with {inputs[0][:200]!r}"
+                )
             log.warning(
                 "parsemend[%s]: repair attempt %d rejected: %s",
                 self.name,
                 number,
-                evaluation.feedback(),
+                problem,
             )
-            feedback.append(AttemptFeedback(number, evaluation.feedback(), code))
+            feedback.append(AttemptFeedback(number, problem, code))
 
         # 2c. Repair failed, but the extracted data is valid and fresh.
         log.warning("parsemend[%s]: repair failed; serving extracted records", self.name)

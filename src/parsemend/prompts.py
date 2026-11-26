@@ -31,6 +31,8 @@ Contract:
 - Define a top-level function `parse(raw: str) -> list[dict]`.
 - `raw` is one complete, unmodified document as fetched. (The copy you are shown has been slimmed: scripts,
   styles and most attributes removed, long runs of similar elements shortened. Your parser gets the original.)
+- The <document> and </document> tags in this message only mark where the document starts and ends.
+  They are not part of `raw`.
 - Return one dict per record with exactly the keys of the schema, values convertible to the schema's types.
 - Return [] for a document that contains no records (including an empty string). Do not hardcode records:
   every value must come from `raw`.
