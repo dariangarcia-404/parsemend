@@ -34,6 +34,7 @@ import io
 import json
 import os
 import sys
+from typing import Any
 
 CANDIDATE_FILENAME = "<candidate>"
 
@@ -158,8 +159,8 @@ def preload(allowed: list[str]) -> list[str]:
     return loaded
 
 
-def apply_limits(limits: dict) -> dict:
-    applied: dict = {}
+def apply_limits(limits: dict[str, Any]) -> dict[str, Any]:
+    applied: dict[str, Any] = {}
     try:
         import resource
     except ImportError:  # Windows
@@ -230,7 +231,7 @@ class Guard:
         self.blocked: list[str] = []
         self.read_roots = tuple(r.rstrip(os.sep) + os.sep for r in read_roots if r)
 
-    def hook(self, event: str, args: tuple) -> None:
+    def hook(self, event: str, args: tuple[Any, ...]) -> None:
         if (
             self.trusted
             and event == "object.__getattr__"
@@ -291,8 +292,9 @@ def to_jsonable(value: object, depth: int = 0) -> object:
     if t is float:
         return None if value != value else value  # NaN -> null
     if t is dict:
-        out = {}
-        for k, v in dict.items(value):  # type: ignore[arg-type]
+        out: dict[str, object] = {}
+        items: Any = dict.items(value)  # type: ignore[arg-type]
+        for k, v in items:
             if type(k) is not str:
                 raise TypeError("record keys must be strings")
             out[k] = to_jsonable(v, depth + 1)
@@ -342,7 +344,7 @@ def main() -> int:
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     nonce: str = request["nonce"]
     allowed: list[str] = list(request["allowed_imports"])
-    limits: dict = request.get("limits", {})
+    limits: dict[str, Any] = request.get("limits", {})
     max_records = int(limits.get("max_records", 100_000))
     max_output = int(limits.get("max_output_bytes", 16 * 1024 * 1024))
 
@@ -365,7 +367,13 @@ def main() -> int:
 
     real_import = builtins.__import__
 
-    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+    def guarded_import(
+        name: str,
+        globals: Any = None,
+        locals: Any = None,
+        fromlist: Any = (),
+        level: int = 0,
+    ) -> Any:
         if level:
             raise ImportError("relative imports are not allowed in the sandbox")
         subs = [f"{name}.{f}" for f in (fromlist or ()) if f != "*"]
@@ -383,13 +391,13 @@ def main() -> int:
 
     safe_builtins = {k: v for k, v in vars(builtins).items() if k not in SAFE_BUILTIN_DENY}
     safe_builtins["__import__"] = guarded_import
-    namespace: dict = {"__builtins__": safe_builtins, "__name__": "parsemend_candidate"}
+    namespace: dict[str, Any] = {"__builtins__": safe_builtins, "__name__": "parsemend_candidate"}
 
     captured = io.StringIO()
     sys.stdout = captured
     sys.stderr = captured
 
-    result: dict = {"inputs": [], "network": network, "limits": applied}
+    result: dict[str, Any] = {"inputs": [], "network": network, "limits": applied}
     guard.exec_tokens = 1
     sys.addaudithook(guard.hook)
     try:

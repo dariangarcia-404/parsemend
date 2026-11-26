@@ -23,7 +23,8 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from bs4 import BeautifulSoup, Comment, NavigableString, Tag
+from bs4 import BeautifulSoup
+from bs4.element import Comment, NavigableString, Tag
 
 #: Attributes kept on every element (``data-*`` and ``aria-*`` are kept too).
 DEFAULT_KEEP_ATTRS: frozenset[str] = frozenset(
@@ -200,7 +201,7 @@ def _clean(soup: BeautifulSoup, keep: frozenset[str], chars_per_token: float) ->
         except ValueError:
             script.string = body[:2000]
     for tag in soup.find_all(True):
-        attrs = {}
+        attrs: dict[str, Any] = {}
         for key, value in tag.attrs.items():
             k = key.lower()
             if not (k in keep or k.startswith(("data-", "aria-"))):

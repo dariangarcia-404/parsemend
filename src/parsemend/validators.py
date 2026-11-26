@@ -87,7 +87,7 @@ def _get(record: Any, name: str) -> Any:
 
 
 def _named(fn: Validator, name: str) -> Validator:
-    fn.__name__ = name  # type: ignore[attr-defined]
+    fn.__name__ = name
     return fn
 
 

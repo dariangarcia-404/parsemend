@@ -443,7 +443,7 @@ class Mender(Generic[T]):
     def _extract(
         self, inputs: list[str], heal: HealReport, last_count: int | None
     ) -> Generator[_Effect, Any, tuple[list[T] | None, ValidationReport | None]]:
-        requests = []
+        requests: list[LLMRequest] = []
         for raw in inputs:
             chunks = chunk_text(slim(raw), self.extract_chunk_tokens)
             requests.extend(

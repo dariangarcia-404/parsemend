@@ -49,7 +49,7 @@ Reply with the complete module in a single ```python code block and nothing else
 
 def records_model(schema: type[BaseModel]) -> type[BaseModel]:
     """``{"records": [schema, ...]}``: the structured-output type for extraction."""
-    return create_model(  # type: ignore[call-overload, no-any-return]
+    return create_model(
         f"{schema.__name__}Records",
         records=(list[schema], ...),  # type: ignore[valid-type]
     )
