@@ -178,7 +178,7 @@ ESCAPES = {
         "    return [{'x': bs4.sys.modules['builtins'].open(p).read()}]"
     ),
     "socket": (
-        "import bs4\ndef parse(raw):\n    s = bs4.sys.modules['_socket'].socket()\n    return []"
+        "import bs4\ndef parse(raw):\n    bs4.sys.modules['builtins'].__import__('_socket').socket()\n    return []"
     ),
     "fork": "import bs4\ndef parse(raw):\n    bs4.sys.modules['os'].fork()\n    return []",
     "ctypes": (
@@ -192,7 +192,7 @@ ESCAPES = {
 def test_audit_hook_blocks_escapes(sandbox: Sandbox, name: str, tmp_path: Path) -> None:
     result = run_one(sandbox, ESCAPES[name])
     assert not result.ok, result
-    assert result.blocked or result.error, result
+    assert result.blocked, result  # denied by the audit hook, not just a failed lookup
     assert not (tmp_path / "pwned.txt").exists()
 
 
@@ -302,3 +302,31 @@ def test_linux_reports_network_isolation_mode(sandbox: Sandbox) -> None:
 
 def test_items_fixture_sanity() -> None:
     assert len(ITEMS) == 8
+
+
+def test_strict_mode_fails_closed_without_os_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    import parsemend.sandbox as sandbox_module
+    from parsemend import SandboxUnavailable
+
+    if sys.platform == "darwin":
+        monkeypatch.setattr(sandbox_module.shutil, "which", lambda name: None)
+        with pytest.raises(SandboxUnavailable):
+            Sandbox(strict=True).command()
+    elif sys.platform.startswith("linux"):
+        result = Sandbox(strict=True).run("def parse(raw):\n    return []", ["x"])
+        if result.isolation.get("network") != "namespace":
+            assert result.error
+            assert "strict mode" in result.error
+    else:
+        with pytest.raises(SandboxUnavailable):
+            Sandbox(strict=True)
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="RLIMIT_AS is enforced on Linux only"
+)
+def test_linux_memory_limit() -> None:
+    sb = Sandbox(SandboxLimits(timeout=10, memory_mb=256))
+    result = sb.run("def parse(raw):\n    x = 'a' * (1024 * 1024 * 1024)\n    return []", ["x"])
+    assert not result.ok or not result.outcomes[0].ok
+    assert "MemoryError" in (result.outcomes[0].error if result.outcomes else result.error or "")

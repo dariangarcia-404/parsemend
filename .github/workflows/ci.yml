@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[dev]'
+      - name: Sandbox capabilities on this runner
+        run: python -c "import parsemend, json; print(json.dumps(parsemend.sandbox_capabilities(), indent=2))"
+      - run: pytest
+      - name: Example (offline, scripted responses)
+        run: python examples/shop/demo.py
+      - name: Benchmark (fake backends only; no API key in CI)
+        run: |
+          python benchmarks/run.py --backend oracle
+          python benchmarks/run.py --backend null
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - name: Install the wheel and import it
+        run: |
+          pip install dist/*.whl
+          cd /tmp && python -c "import parsemend, pathlib; print(parsemend.__version__); assert (pathlib.Path(parsemend.__file__).parent / 'py.typed').exists(); assert (pathlib.Path(parsemend.__file__).parent / '_runner.py').exists()"
