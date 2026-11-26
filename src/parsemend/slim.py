@@ -259,10 +259,8 @@ def _collapse(soup: BeautifulSoup, keep: int) -> None:
 
 
 def _render(soup: BeautifulSoup) -> str:
-    text = str(soup)
-    text = re.sub(r">\s+<", "> <", text)
-    text = re.sub(r"\s{2,}", " ", text)
-    return text.strip()
+    # Text nodes were already collapsed (outside <pre>) by _clean.
+    return str(soup).strip()
 
 
 def _truncate(text: str, max_tokens: int | None, chars_per_token: float) -> str:
@@ -288,9 +286,9 @@ def chunk_text(
     while start < len(text):
         end = min(len(text), start + limit)
         if end < len(text):
-            boundary = text.rfind("> <", start, end)
+            boundary = text.rfind(">", start, end - 1)
             if boundary == -1:
-                boundary = text.rfind("\n", start, end)
+                boundary = text.rfind("\n", start, end - 1)
             if boundary > start + limit // 2:
                 end = boundary + 1
         chunks.append(text[start:end])
