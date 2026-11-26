@@ -186,10 +186,14 @@ Be clear about these before you rely on parsemend:
 * **Data sent to the model provider.** The slimmed page, your schema and your
   hand parser's source are sent to the LLM provider. Do not use a hosted model
   on documents you may not share.
-* **Cost.** A page that stays broken triggers a heal on every call: one
-  extraction call per chunk plus up to `max_attempts` repair calls. parsemend
-  does not rate-limit heals across runs. Add a cooldown in your scheduler if
-  that matters.
+* **Cost.** Each heal makes one extraction call per chunk plus up to
+  `max_attempts` repair calls. Heal control (see the README) backs off after
+  failed heals, does not heal a layout that already failed, and can cap heals
+  and estimated dollars per window. The dollar cap relies on the backend's
+  cost estimate (`llm/pricing.py`); unpriced models count as $0, so also set
+  `max_heals`. Someone who controls the page can still make you pay for one
+  heal per new layout they publish, up to those caps. The heal state lives in
+  the store directory: anyone who can write there can reset it.
 * **Fetching.** parsemend never fetches anything. Network, authentication,
   bot protection and politeness are yours.
 

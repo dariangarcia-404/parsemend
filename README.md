@@ -39,6 +39,9 @@ input ─▶ stored parsers (newest first) ─▶ hand parser ─▶ validate �
 * **Step 3**: accepted parsers are saved as numbered files with provenance and
   tried before the hand parser on later calls, so the model is not called again
   until the layout changes again.
+* **Heal control** decides whether steps 1-3 run at all: one heal at a time per
+  parser, a cooldown after failed heals, no second heal of a layout that
+  already failed, and an optional budget. See [Heal control](#heal-control).
 
 parsemend fixes **layout drift**: renamed classes, tables turned into cards,
 data moved into attributes or JSON. It cannot fix a change in *how* the data is
@@ -91,10 +94,11 @@ products = await mender.aparse(html)  # same flow, async LLM calls and subproces
 
 `result.status` is `parsed` (an existing parser worked), `repaired` (a new
 parser was accepted), `extracted` (repair failed but step 1's records passed
-validation) or `stale`. When there is no fresh data, `parse()` raises
-`HealError`; `err.last_good` holds the last records that passed validation, so
-you can keep serving them. Pass `raise_on_failure=False` to get a `stale`
-result instead.
+validation), `stale` (healing produced nothing valid) or `skipped` (heal
+control did not heal; `result.skipped` says why). When there is no fresh data,
+`parse()` raises `HealError`; `err.last_good` holds the last records that
+passed validation, so you can keep serving them. Pass `raise_on_failure=False`
+to get a `stale` or `skipped` result instead.
 
 Without `llm=...`, nothing calls a model: you still get validation, the
 last-good fallback and a clear error. A `Mender` with no hand parser
@@ -122,6 +126,98 @@ Each accepted parser is stored as `.parsemend/<name>/parsers/v0001.py` plus
 `v0001.json` with its provenance: model, time, input SHA-256, attempt number,
 agreement scores, every gate result, estimated cost so far, and the code's
 SHA-256. A version whose file no longer matches its hash is skipped.
+
+## Heal control
+
+A heal costs an extraction call per chunk plus up to `max_attempts` repair
+calls. Heal control keeps a page that stays broken from paying that on every
+call. Its state lives in the store per parser (`heal_state.json` for a
+`FileStore`): when heals were tried, consecutive failures, the next allowed
+heal, the layouts that failed, and a ledger of heal costs. When every parser
+fails, the Mender takes the parser's **heal lock** and then checks, in order:
+
+1. **Budget** (a hard cap): `max_heals` heals and `max_cost_usd` estimated
+   dollars per rolling `budget_window`. The dollar check looks ahead: a heal
+   is skipped when the spend so far plus the average heal cost in the window
+   would pass the cap.
+2. **Layout fingerprint**: if a heal already failed on this input's layout,
+   it is not healed again for `fingerprint_ttl`. The fingerprint hashes the
+   slimmed markup's structure (tags, attribute names, class names; JSON keys
+   and types), not its data, so new prices or a different number of products
+   do not count as a new layout (`parsemend.structural_fingerprint`).
+   Failures caused only by the LLM backend (outages, refusals) do not mark
+   the layout.
+3. **Cooldown**: after `n` consecutive failed heals, the next waits
+   `min(max_cooldown, cooldown * backoff_factor ** (n - 1))` seconds, times a
+   random factor in `[1 - jitter, 1 + jitter]`.
+
+A heal that ends `repaired` succeeds; `extracted` (the repair failed) and
+`stale` count as failures. A successful heal, or an existing parser that
+works again, resets the cooldown. While a heal is skipped, the run serves the
+last good records, which after a failed repair are the records step 1
+extracted. The result says why:
+
+```
+status: skipped (8 records)
+  parser hand: failed - only 0 records (expected at least 5)
+  heal skipped (cooldown): 2 consecutive failed heals; next heal allowed in 9m; retry after 2026-11-26T10:42:13+00:00
+  serving last good data from 2026-11-26T10:22:05+00:00
+```
+
+`result.skipped` is a `HealSkipped` with `reason` (`cooldown`,
+`fingerprint`, `budget` or `in_progress`), `detail`, `retry_at` and the
+input's `fingerprint`.
+
+**Concurrency.** Heals of one parser never overlap. Threads and asyncio
+tasks in one process share an in-process lock per store and parser name,
+even across `Mender` instances; processes that share a `FileStore`
+directory also take an advisory `flock` on `<store>/<name>/heal.lock`. A
+caller that had to wait re-checks afterwards: if the other heal stored a
+parser, it is tried first; if the other heal failed, the waiter is in the
+cooldown and serves its extracted records. Async callers wait with
+`asyncio.sleep`, so the event loop keeps running.
+
+```python
+from parsemend import HealPolicy, Mender
+
+mender = Mender(
+    "shop",
+    Product,
+    parser=parse,
+    llm=AnthropicLLM(),
+    heal_policy=HealPolicy(
+        cooldown=300,  # seconds after the first failed heal (default)
+        backoff_factor=2.0,  # x2 per further failure (default)
+        max_cooldown=6 * 3600,  # default
+        jitter=0.2,  # +/- 20% (default)
+        dedupe_fingerprints=True,  # default
+        fingerprint_ttl=24 * 3600,  # default; None = until reset_heal_state()
+        max_heals=10,  # per budget_window; default None (no cap)
+        max_cost_usd=5.00,  # per budget_window; default None (no cap)
+        budget_window=24 * 3600,  # default
+        extract_during_cooldown=False,  # default; see below
+        lock_timeout=300,  # seconds to wait for a concurrent heal (default)
+    ),
+)
+mender.heal_state()  # HealState: failures, next_heal_at, ledger, ...
+mender.reset_heal_state()  # after changing validators or backend; keeps the budget
+```
+
+* `extract_during_cooldown=True` still runs the cheap step 1 while a repair
+  is in cooldown or the layout is known to fail, and serves its records if
+  they pass validation (status `extracted`, with `result.skipped` set). Its
+  cost counts toward `max_cost_usd`; the budget itself is never bypassed.
+* `lock_timeout=0` does not wait for a concurrent heal: the run is skipped
+  with reason `in_progress`.
+* `mender.heal(raw)` is an explicit request: it ignores the cooldown and the
+  layout check, but not the budget.
+* `HealPolicy.disabled()` turns off the cooldown and the layout check (heal
+  on every failure, as before); the lock and any budget you pass still apply.
+* Backends that report no cost (fakes, unpriced models) count as $0, so pair
+  `max_cost_usd` with `max_heals`.
+* `clock=` and `random=` are injectable, for tests.
+* A custom store without `load_heal_state`/`save_heal_state` still works; its
+  heal state then lives in memory, per process.
 
 ## Security
 
@@ -249,19 +345,21 @@ heals 10/10, and a do-nothing repair heals 0/10.
   extraction model's reading of the page. In the benchmark, a systematic
   extraction mistake was copied by the repair model and passed every gate.
   Validators are your check on both.
-* A page that stays broken triggers a heal on every call. There is no
-  cooldown between runs.
 * Generated parsers can use only the allowed modules (`bs4`, `re`, `json`,
   `datetime`, `decimal`, `html`, `math`, `urllib.parse` and a few more). Add
   e.g. `lxml` with `allowed_imports=`.
 * Windows has no OS-level isolation and is not tested.
-* A `Mender` is not thread-safe; use one per thread or task.
+* One `Mender` can be shared by threads and asyncio tasks, but then your
+  hand parser and validators run concurrently and must be thread-safe.
+* The cross-process heal lock is an advisory `flock`. It works for processes
+  on one machine; on network filesystems (NFS, SMB) it may not, so give each
+  machine its own store directory there.
 
 ## Development
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 200+ tests, offline
+.venv/bin/pytest                 # 250+ tests, offline
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy                   # strict
 python examples/shop/demo.py
