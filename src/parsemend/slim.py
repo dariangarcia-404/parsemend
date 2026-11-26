@@ -78,7 +78,7 @@ LEAN_KEEP_ATTRS: frozenset[str] = frozenset(
     }
 )
 
-DROP_TAGS = ("style", "svg", "noscript", "iframe", "canvas", "template", "link", "object", "embed")
+DROP_TAGS = ("style", "svg", "noscript", "iframe", "canvas", "template", "object", "embed")
 JSON_SCRIPT_TYPES = ("application/json", "application/ld+json")
 DEFAULT_CHARS_PER_TOKEN = 4.0
 MAX_ATTR_CHARS = 200
@@ -208,7 +208,9 @@ def _clean(soup: BeautifulSoup, keep: frozenset[str], chars_per_token: float) ->
         node.extract()
     for tag in soup.find_all(DROP_TAGS):
         tag.decompose()
-    for tag in soup.find_all("meta"):
+    # <meta>/<link> usually are page plumbing, but with itemprop/property they
+    # carry data (schema.org availability is often only in a <link href>).
+    for tag in soup.find_all(["meta", "link"]):
         if not (tag.get("itemprop") or tag.get("property")):
             tag.decompose()
     for script in soup.find_all("script"):

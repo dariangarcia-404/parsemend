@@ -166,3 +166,15 @@ def test_lean_attrs_drop_class_names_but_keep_values() -> None:
     assert 'href="/p/a1"' in out
     assert 'data-sku="A1"' in out  # data-* is always kept
     assert len(out) < len(slim_html(PAGE))
+
+
+def test_microdata_link_values_survive() -> None:
+    """Regression: the first live benchmark run lost stock status because
+    slimming dropped <link itemprop="availability" href=".../OutOfStock">."""
+    html = (
+        '<link rel="stylesheet" href="/a.css">'
+        '<div itemscope><link itemprop="availability" href="https://schema.org/OutOfStock"></div>'
+    )
+    out = slim_html(html)
+    assert "OutOfStock" in out
+    assert "a.css" not in out

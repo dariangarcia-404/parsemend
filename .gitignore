@@ -10,6 +10,3 @@ dist/
 *.egg-info/
 # runtime stores created by the example and benchmark runs
 .parsemend/
-benchmarks/results/*.json
-benchmarks/recordings/
-!benchmarks/results/fake-*.json
