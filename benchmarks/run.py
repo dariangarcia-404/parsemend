@@ -72,6 +72,15 @@ from parsemend import (  # noqa: E402
 from parsemend.gates import coerce, dump  # noqa: E402
 
 HEALED_THRESHOLD = 0.9
+# What a user would tell the models about their records. Without the base URL a
+# model cannot know that relative links should become absolute (the first live
+# run extracted "/p/sku-1" where the schema expects "https://shop.example/p/sku-1").
+DESCRIPTION = (
+    "Products listed on the catalog of the shop at https://shop.example. "
+    "url is the absolute URL of the product page: resolve relative links against "
+    "https://shop.example. price is in US dollars. in_stock is false when the product "
+    "is shown as sold out, out of stock or unavailable."
+)
 VALIDATORS = [min_records(5), unique("sku"), not_blank("name", "url"), in_range("price", 0.5, 5000)]
 
 
@@ -127,6 +136,7 @@ def run_scenario(scenario: Scenario, llm: Any, attempts: int) -> Row:
         store=MemoryStore(),
         llm=llm,
         match_on=["sku"],
+        description=DESCRIPTION,
         max_attempts=attempts,
     )
     mender.run(render_v1(train))
@@ -259,8 +269,14 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument(
-        "--backend", choices=["oracle", "null", "anthropic", "replay"], default="oracle"
+        "--backend",
+        choices=["oracle", "null", "anthropic", "openai-compat", "replay"],
+        default="oracle",
     )
+    ap.add_argument("--base-url", default="http://localhost:11434/v1", help="openai-compat server")
+    ap.add_argument("--extract-model", help="model for extraction (live backends)")
+    ap.add_argument("--repair-model", help="model for repair (live backends)")
+    ap.add_argument("--reasoning-effort", help="openai-compat: reasoning_effort for both roles")
     ap.add_argument("--recording", type=Path, help="recording to replay (backend=replay)")
     ap.add_argument("--scenario", action="append", help="run only these scenarios")
     ap.add_argument("--attempts", type=int, default=3, help="max repair attempts per heal")
@@ -286,6 +302,28 @@ def main(argv: list[str] | None = None) -> int:
         shared = RecordingLLM(llm, rec)
         label = (
             f"anthropic (extract={llm.extract_model}, repair={llm.repair_model}); recording {rec}"
+        )
+    elif args.backend == "openai-compat":
+        from parsemend import RecordingLLM
+        from parsemend.llm.openai_compat import OpenAICompatLLM
+
+        options = {"reasoning_effort": args.reasoning_effort} if args.reasoning_effort else {}
+        compat = OpenAICompatLLM(
+            args.base_url,
+            extract_model=args.extract_model or "gpt-oss:20b",
+            repair_model=args.repair_model or args.extract_model or "gpt-oss:20b",
+            extract_options=options,
+            repair_options=options,
+        )
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        slug = f"{compat.extract_model}__{compat.repair_model}".replace(":", "-").replace("/", "-")
+        rec = HERE / "recordings" / f"openai-compat-{slug}-{stamp}.json"
+        shared = RecordingLLM(compat, rec)
+        label = (
+            f"openai-compat at {args.base_url} (extract={compat.extract_model}, "
+            f"repair={compat.repair_model}"
+            + (f", reasoning_effort={args.reasoning_effort}" if args.reasoning_effort else "")
+            + f"); recording {rec.relative_to(HERE.parent)}"
         )
     elif args.backend == "replay":
         from parsemend import ReplayLLM
