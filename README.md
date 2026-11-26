@@ -228,7 +228,7 @@ noise, so slimming keeps 74-99% of them.
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # ~190 tests, offline
+.venv/bin/pytest                 # 200+ tests, offline
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy                   # strict
 python examples/shop/demo.py
