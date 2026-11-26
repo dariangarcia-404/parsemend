@@ -195,7 +195,8 @@ The repair prompt needs class names. The extraction prompt often does not:
 `Mender(extract_keep_attrs=LEAN_KEEP_ATTRS)` drops them. On two saved pages
 from a real scraper, default slimming kept 67% and 88% of the raw characters,
 and the lean set kept 38% and 52%. The synthetic benchmark pages carry little
-noise, so slimming keeps 74-99% of them.
+noise, so the slimmed text is 74-101% of their size: it can even grow a little,
+because attributes are re-serialized with quotes.
 
 ## Example and benchmark
 
