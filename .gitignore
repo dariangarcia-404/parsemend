@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+build/
+dist/
+*.egg-info/
+# runtime stores created by the example and benchmark runs
+.parsemend/
+benchmarks/results/*.json
+!benchmarks/results/fake-oracle.json
