@@ -44,7 +44,7 @@ dev = [
 ]
 
 [project.urls]
-Source = "https://github.com/dariangarcia/parsemend"
+Source = "https://github.com/dariangarcia-404/parsemend"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/parsemend"]
